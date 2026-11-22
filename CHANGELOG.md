@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.42
+
+- Neues Tool `mail_create(address, password, forward_to, confirm)`: Postfach auf einer bestehenden Domain (`plesk bin mail --create <adresse> -mailbox true -passwd ''`). Das Passwort geht als Zeile auf stdin an `bash -s` und über `PSA_PASSWORD` an Plesk, erscheint in keiner Kommandozeile und keiner Ausgabe; leer = zufällig auf dem Server. Optional `forward_to` für eine zusätzliche Weiterleitung.
+- Neues Tool `mail_forward_create(address, forward_to, confirm)`: reine Weiterleitung bzw. Verteiler ohne Postfach (`-mailbox false -forwarding true -forwarding-addresses add:...`).
+- Beide: Vorschau ohne `confirm=true`, Abbruch bei unbekannter Domain oder bestehender Adresse, Kontrolle per `mail --info`, Audit-Log (ohne Passwort).
+- Tests: `tests/test_mail_create.py`.
+
 ## 0.41
 
 - Neu: Nur-Lese-Modus (`MCP_READ_ONLY=true`). Registriert werden nur Tools mit `readOnlyHint=true`; schreibende Tools existieren für den Client nicht, `PUT /upload/{id}` antwortet mit `403`, das Papierkorb-Aufräumen beim Start läuft nicht. Die 37 lesenden Tools in `server.py` sind dafür als lesend markiert (`annotations=_READ_ONLY_TOOL`) - Clients sehen die Markierung auch im normalen Betrieb.

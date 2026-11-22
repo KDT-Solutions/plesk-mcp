@@ -100,7 +100,7 @@ _SOURCE_URL = os.environ.get("SOURCE_URL", "").strip() or "https://github.com/KD
 # Commit mit einer neuen Basis ergibt also <Basis>.0.
 # Im Docker-Image setzt GitHub Actions die fertige Version als APP_VERSION,
 # lokal (Git-Checkout) wird sie direkt aus der Git-Historie berechnet.
-_VERSION_BASE = "0.41"
+_VERSION_BASE = "0.42"
 _VERSION_PATHS = ["server.py", "wpsite", "Dockerfile", "requirements.txt", ".github/workflows/docker-publish.yml"]
 
 
@@ -12131,6 +12131,130 @@ def domain_alias_create(
     )
     _audit("domain_alias_create", domain=d, alias=a, seo_redirect=seo_redirect, mail=mail, dns=dns)
     info = ssh_run(f"plesk bin domalias --info {shlex.quote(a)}")
+    return f"{summary}\n\n{out}\n\nKontrolle:\n{info}"
+
+
+
+_MAIL_LOCAL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$")
+_MAIL_ADDR_RE = re.compile(r"^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63}$")
+
+
+def _mail_address(address: str) -> tuple[str, str]:
+    """Plesk-Mailadresse: lokaler Teil + bestehende Domain."""
+    a = (address or "").strip().lower()
+    if a.count("@") != 1:
+        raise ValueError(f"Ungültige Mailadresse: {address!r}")
+    local, dom = a.split("@")
+    if not _MAIL_LOCAL_RE.match(local) or ".." in local:
+        raise ValueError(f"Ungültiger lokaler Teil: {local!r}")
+    return a, _wp_domain(dom)
+
+
+def _mail_targets(targets: list[str]) -> list[str]:
+    out: list[str] = []
+    for t in targets or []:
+        t = (t or "").strip().lower()
+        if not _MAIL_ADDR_RE.match(t):
+            raise ValueError(f"Ungültige Zieladresse: {t!r}")
+        if t not in out:
+            out.append(t)
+    if not out:
+        raise ValueError("Mindestens eine Zieladresse angeben.")
+    if len(out) > 50:
+        raise ValueError("Höchstens 50 Zieladressen.")
+    return out
+
+
+def _mail_precheck(address: str) -> tuple[str, str]:
+    a, d = _mail_address(address)
+    _, _, code = _ssh_exec(f"plesk bin domain --info {shlex.quote(d)}")
+    if code != 0:
+        raise ValueError(f"Domain {d!r} ist in Plesk nicht vorhanden.")
+    _, _, code = _ssh_exec(f"plesk bin mail --info {shlex.quote(a)}")
+    if code == 0:
+        raise ValueError(f"{a} existiert bereits, nichts angelegt.")
+    return a, d
+
+
+def _mail_run_script(data: bytes) -> tuple[str, str, int]:
+    client = _ssh_connect()
+    try:
+        return _client_exec(client, "bash -s", stdin_data=data, timeout=120)
+    finally:
+        client.close()
+
+
+@mcp.tool()
+def mail_create(
+    address: str,
+    password: str = "",
+    forward_to: list[str] | None = None,
+    confirm: bool = False,
+) -> str:
+    """Legt ein Postfach an (`plesk bin mail --create <adresse> -mailbox true
+    -passwd ''`). Das Passwort geht über PSA_PASSWORD per stdin an Plesk, nie
+    in eine Kommandozeile, und wird nie ausgegeben. password leer = auf dem
+    Server zufällig erzeugt (dann in Plesk neu setzen, wenn es gebraucht wird).
+    Eigenes Passwort: mindestens 12 Zeichen. forward_to: optional zusätzliche
+    Weiterleitung (Kopie bleibt im Postfach). Ohne confirm=true nur Vorschau.
+    """
+    a, d = _mail_precheck(address)
+    pw = password or ""
+    if pw:
+        if len(pw) < 12 or len(pw) > 128:
+            raise ValueError("Passwort muss 12-128 Zeichen lang sein.")
+        if "\n" in pw or "\r" in pw or "\x00" in pw:
+            raise ValueError("Passwort enthält ungültige Zeichen.")
+    fw = _mail_targets(forward_to) if forward_to else []
+    summary = (
+        f"Postfach: {a}\nDomain: {d}\n"
+        f"Passwort: {'vorgegeben' if pw else 'zufällig auf dem Server'} (wird nicht ausgegeben)\n"
+        f"Weiterleitung: {', '.join(fw) if fw else 'keine'}"
+    )
+    if not confirm:
+        return f"Vorschau (nichts angelegt) - Postfach anlegen:\n{summary}\nZum Ausführen confirm=true setzen."
+    fw_args = (" -forwarding true -forwarding-addresses " + shlex.quote("add:" + ",".join(fw))) if fw else ""
+    cmd = f'PSA_PASSWORD="$PW" plesk bin mail --create {shlex.quote(a)} -mailbox true -passwd \'\'{fw_args}\n'
+    if pw:
+        # bash -s liest das Script zeichenweise von stdin: `read` holt die
+        # Zeile direkt danach (das Passwort), es erscheint in keiner Kommandozeile.
+        data = b"set -euo pipefail\nIFS= read -r PW\n" + pw.encode() + b"\n" + cmd.encode()
+    else:
+        data = ("set -euo pipefail\n" + _GEN_PW_BASH + cmd).encode()
+    out, err, rc = _mail_run_script(data)
+    _audit("mail_create", address=a, forward_to=fw, password_given=bool(pw), rc=rc)
+    if rc != 0:
+        raise SSHError(f"Anlegen fehlgeschlagen (exit {rc}): {(err or out).strip()[-800:]}")
+    info = ssh_run(f"plesk bin mail --info {shlex.quote(a)}")
+    return f"{summary}\n\n{out.strip()}\n\nKontrolle:\n{info}"
+
+
+
+@mcp.tool()
+def mail_forward_create(
+    address: str,
+    forward_to: list[str],
+    confirm: bool = False,
+) -> str:
+    """Legt eine reine Weiterleitungsadresse bzw. einen Verteiler ohne
+    Postfach an (`plesk bin mail --create <adresse> -mailbox false
+    -forwarding true -forwarding-addresses add:<ziel1>,<ziel2>`).
+    forward_to: 1-50 Zieladressen (intern oder extern). Ohne confirm=true
+    nur Vorschau.
+    """
+    a, d = _mail_precheck(address)
+    fw = _mail_targets(forward_to)
+    if a in fw:
+        raise ValueError("Die Adresse kann nicht an sich selbst weiterleiten.")
+    summary = f"Adresse: {a}\nDomain: {d}\nPostfach: nein\nWeiterleitung an: {', '.join(fw)}"
+    if not confirm:
+        return f"Vorschau (nichts angelegt) - Weiterleitung anlegen:\n{summary}\nZum Ausführen confirm=true setzen."
+    out = ssh_run(
+        f"plesk bin mail --create {shlex.quote(a)} -mailbox false -forwarding true"
+        f" -forwarding-addresses {shlex.quote('add:' + ','.join(fw))}"
+    )
+    _audit("mail_forward_create", address=a, forward_to=fw)
+    info = ssh_run(f"plesk bin mail --info {shlex.quote(a)}")
     return f"{summary}\n\n{out}\n\nKontrolle:\n{info}"
 
 
