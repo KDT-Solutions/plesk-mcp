@@ -164,3 +164,78 @@ def test_integration_post_roundtrip(local_site):
 def test_integration_errors(local_site):
     with pytest.raises(Exception, match="nicht gefunden"):
         _call("wp_post_get", {"site": "example.com", "id": 999999})
+
+
+def test_login_link_mu_source_only_for_login_link():
+    src = wpsite.login_link_mu_source()
+    assert src.startswith("<?php\n/**\n * Plugin Name: tabside MCP Anmeldelink")
+    assert "final class Tabside_MCP_Login_Link" in src and "class_exists( 'Tabside_MCP_Login_Link', false )" in src
+    assert src.rstrip().endswith("Tabside_MCP_Login_Link::boot_mu( __FILE__ );")
+    assert "add_filter( 'tabside_mcp_login_link_mu_source'" in wpsite.build_script("login-link-create", {}).decode()
+    assert "add_filter( 'tabside_mcp_login_link_mu_source'" not in wpsite.build_script("post-list", {}).decode()
+
+
+def test_login_link_tool_registered():
+    tools = {t.name: t for t in asyncio.run(server.mcp.list_tools())}
+    assert "wp_login_link_create" in tools and "wp_elementor_template_create" in tools
+    props = tools["wp_login_link_create"].input_schema["properties"]
+    assert props["ttl_minutes"]["maximum"] == 30 and props["ttl_minutes"]["default"] == 10
+
+
+def _wp(*args):
+    return subprocess.run(["php", WP_CLI, "--allow-root", f"--path={WP_DIR}", *args], capture_output=True, text=True, timeout=120)
+
+
+@integration
+def test_integration_login_link_mu_plugin(local_site):
+    """Ohne aktives Plugin: login-link-create legt das MU-Plugin an, der Link wird eingelöst, das MU-Plugin löscht sich."""
+    import httpx
+
+    url_base = _wp("option", "get", "siteurl").stdout.strip()
+    mu_dir = _wp("eval", "echo WPMU_PLUGIN_DIR;").stdout.strip()
+    mu_file = os.path.join(mu_dir, "tabside-mcp-login-link.php")
+    was_active = _wp("plugin", "is-active", "tabside-mcp").returncode == 0
+    if was_active:
+        assert _wp("plugin", "deactivate", "tabside-mcp").returncode == 0
+    _wp("option", "delete", "_tabside_mcp_login_links")
+    try:
+        if os.path.exists(mu_file):
+            os.remove(mu_file)
+        a = {"site": "example.com"}
+        with pytest.raises(Exception, match="wp-admin"):
+            _call("wp_login_link_create", {**a, "redirect": "https://evil.example/x"})
+        prev = _data(_call("wp_login_link_create", a))
+        assert prev["confirmed"] is False and "url" not in prev and not os.path.exists(mu_file)
+
+        done = _data(_call("wp_login_link_create", {**a, "ttl_minutes": 3, "redirect": "plugins.php", "confirm": True}))
+        assert done["handler"] == "mu-plugin-created" and done["ttl_minutes"] == 3
+        assert os.path.exists(mu_file)
+        token = re.search(r"token=([A-Za-z0-9_-]+)", done["url"]).group(1)
+        # Ein zweiter Link verwendet das vorhandene MU-Plugin.
+        second = _data(_call("wp_login_link_create", {**a, "confirm": True}))
+        assert second["handler"] == "mu-plugin"
+
+        with httpx.Client(follow_redirects=False) as browser:
+            page = browser.get(done["url"])
+            assert page.status_code == 200 and "Anmelden" in page.text
+            login = browser.post(f"{url_base}/wp-login.php?action=tabside_mcp_link", data={"token": token})
+            assert login.status_code == 302 and login.headers["location"].endswith("/wp-admin/plugins.php")
+            assert any(c.startswith("wordpress_logged_in") for c in browser.cookies)
+            assert browser.post(f"{url_base}/wp-login.php?action=tabside_mcp_link", data={"token": token}).status_code == 403
+            # Noch ein offener Link: das MU-Plugin bleibt.
+            browser.get(f"{url_base}/")
+            assert os.path.exists(mu_file)
+            token2 = re.search(r"token=([A-Za-z0-9_-]+)", second["url"]).group(1)
+            assert browser.post(f"{url_base}/wp-login.php?action=tabside_mcp_link", data={"token": token2}).status_code == 302
+            # Kein offener Link mehr: beim nächsten Aufruf löscht es sich.
+            browser.get(f"{url_base}/")
+        assert not os.path.exists(mu_file)
+
+        log = _data(_call("wp_audit_log", a))["entries"]
+        assert [e["ability"] for e in log[:2]] == ["login-link-use", "login-link-use"]
+        assert all(token not in str(e) for e in log)
+    finally:
+        if os.path.exists(mu_file):
+            os.remove(mu_file)
+        if was_active:
+            _wp("plugin", "activate", "tabside-mcp")

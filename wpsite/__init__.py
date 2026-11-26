@@ -31,7 +31,7 @@ PHP_DIR = Path(__file__).resolve().parent / "php"
 PLUGIN_DIR = PHP_DIR / "tabside-mcp"
 # Reihenfolge wie in tabside-mcp.php. Der Updater wird nur geladen (Tabside_MCP_Updater::flush
 # wird vom Admin-Code aufgerufen), aber nicht gestartet: es wird nichts installiert.
-PLUGIN_FILES = ("plugin", "backups", "store", "cache", "abilities", "elementor", "site", "admin", "updater")
+PLUGIN_FILES = ("plugin", "backups", "store", "cache", "abilities", "elementor", "site", "admin", "login-link", "updater")
 MARKER = "@@PLESKMCP-WPSITE@@"
 
 
@@ -94,6 +94,36 @@ def _prelude() -> str:
 
 
 @functools.lru_cache(maxsize=1)
+def login_link_mu_source() -> str:
+    """Must-Use-Plugin, das Anmeldelinks einlöst, wenn tabside-mcp auf der Seite nicht aktiv ist.
+
+    Über WP-CLI gibt es nach dem Erzeugen niemanden, der den Link einlöst. login-link-create legt dann
+    wp-content/mu-plugins/tabside-mcp-login-link.php mit diesem Inhalt an: nur die Klasse
+    Tabside_MCP_Login_Link (bedingt deklariert), die sich selbst löscht, sobald kein offener Link mehr da ist.
+    """
+    body = _strip_php_open((PLUGIN_DIR / "class-tabside-mcp-login-link.php").read_text(encoding="utf-8"))
+    return (
+        "<?php\n"
+        "/**\n"
+        " * Plugin Name: tabside MCP Anmeldelink (vorübergehend, plesk-mcp)\n"
+        " * Description: Löst Einmal-Anmeldelinks des plesk-mcp ein und löscht sich selbst, sobald kein offener Link mehr da ist.\n"
+        f" * Version: {PLUGIN_VERSION}\n"
+        " */\n"
+        f"{body}\n"
+        "Tabside_MCP_Login_Link::boot_mu( __FILE__ );\n"
+    )
+
+
+def _login_link_filter() -> str:
+    data = base64.b64encode(login_link_mu_source().encode("utf-8")).decode("ascii")
+    return (
+        "add_filter( 'tabside_mcp_login_link_mu_source', static function () {\n"
+        f"\treturn base64_decode( '{data}' );\n"
+        "} );\n"
+    )
+
+
+@functools.lru_cache(maxsize=1)
 def _runner() -> str:
     return (PHP_DIR / "runner.php").read_text(encoding="utf-8")
 
@@ -106,6 +136,7 @@ def build_script(ability: str, payload: dict[str, Any]) -> bytes:
     ).decode("ascii")
     return (
         _prelude()
+        + (_login_link_filter() if ability == "login-link-create" else "")
         + f"$__pmcp = json_decode( base64_decode( '{data}' ), true );\n"
         + _runner()
     ).encode("utf-8")

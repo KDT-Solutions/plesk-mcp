@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.43
+
+- Plugin-Code tabside-mcp 2.6.0 übernommen (vorher 2.4.1).
+- Neues Tool `wp_login_link_create(site, ttl_minutes, redirect, confirm)`: Einmal-Anmeldelink (Magic Link) für den wp-admin ohne Passwort, für den ersten Administrator der Seite. Gültig 1-30 Minuten (Vorgabe 10), einmalig, Bestätigungsseite vor dem Login, nur HMAC des Tokens gespeichert, höchstens 3 offene Links, `redirect` nur innerhalb wp-admin. Ohne aktives Plugin legt das Tool das Must-Use-Plugin `tabside-mcp-login-link.php` an (Quelltext aus `wpsite.login_link_mu_source()`, nur bei diesem Tool im Skript), das sich selbst löscht, sobald kein offener Link mehr da ist. Erzeugen und Einlösen stehen in `wp_audit_log`.
+- Neues Tool `wp_elementor_template_create` (aus WordPress-MCP).
+- `wptc_repair` liefert auch ohne nötige Reparatur `done` und `errors`.
+- Tests: `tests/test_wpsite.py` (MU-Quelltext, Registrierung, optionaler Integrationstest ohne aktives Plugin).
+
 ## 0.42
 
 - Neues Tool `mail_create(address, password, forward_to, confirm)`: Postfach auf einer bestehenden Domain (`plesk bin mail --create <adresse> -mailbox true -passwd ''`). Das Passwort geht als Zeile auf stdin an `bash -s` und über `PSA_PASSWORD` an Plesk, erscheint in keiner Kommandozeile und keiner Ausgabe; leer = zufällig auf dem Server. Optional `forward_to` für eine zusätzliche Weiterleitung.
