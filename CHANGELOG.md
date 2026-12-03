@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.45
+
+- Neues Tool `mail_service_set(domain, enabled, confirm)`: Mail-Dienst einer Domain ein/aus (`plesk bin domain --update <domain> -mail_service true|false`), z.B. nach dem Umzug der Postfächer zu Microsoft 365, damit Plesk Mails an die Domain nicht mehr lokal zustellt. Postfächer bleiben erhalten. Vorschau ohne `confirm=true`, Kontrolle per `domain --info`, Audit-Log.
+- Tests: `tests/test_mail_service.py`.
+
 ## 0.44
 
 - Neues Tool `mail_set_password(address, password, confirm)`: Passwort eines bestehenden Postfachs neu setzen (`plesk bin mail --update <adresse> -passwd ''`), z.B. für eine IMAP-Migration. Passwort wie bei `mail_create` über stdin und `PSA_PASSWORD`, nie in Kommandozeile oder Ausgabe; 12-128 Zeichen; Vorschau ohne `confirm=true`; Audit-Log ohne Passwort.

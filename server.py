@@ -1729,6 +1729,44 @@ def _dkim_dns_records(domain: str) -> str:
     return "\n".join(lines) or "(kein _domainkey-Record in der Plesk-Zone)"
 
 
+_MAIL_SERVICE_RE = re.compile(r"^\s*Mail service:\s*(On|Off)\b", re.IGNORECASE | re.MULTILINE)
+
+
+def _mail_service_state(domain: str) -> str:
+    """Mail-Dienst der Domain laut `plesk bin domain --info` ("on"/"off")."""
+    out, err, code = _ssh_exec(f"plesk bin domain --info {shlex.quote(domain)}")
+    if code != 0:
+        msg = (err.strip() or out.strip()).splitlines()
+        raise ValueError(f"Domain {domain!r} nicht gefunden: {msg[0] if msg else f'exit {code}'}")
+    m = _MAIL_SERVICE_RE.search(out)
+    return m.group(1).lower() if m else "unbekannt"
+
+
+@mcp.tool()
+def mail_service_set(domain: str, enabled: bool, confirm: bool = False) -> str:
+    """Schaltet den Mail-Dienst einer Domain ein oder aus (`plesk bin domain
+    --update <domain> -mail_service true|false`), z.B. nach einem Umzug der
+    Postfächer zu Microsoft 365: Plesk stellt danach Mails an die Domain
+    nicht mehr lokal zu, sondern über den MX. Postfächer und Inhalte bleiben
+    erhalten und kommen beim Wiedereinschalten zurück. Ohne confirm=true nur
+    Vorschau (aktueller Zustand).
+    """
+    d = _wp_domain(domain)
+    target = "on" if enabled else "off"
+    before = _mail_service_state(d)
+    if not confirm:
+        return f"Vorschau (nichts geändert) - {d}: Mail-Dienst {before} -> {target}\nZum Ausführen confirm=true setzen."
+    if before == target:
+        return f"{d}: Mail-Dienst ist bereits {target}, nichts geändert."
+    out = ssh_run(f"plesk bin domain --update {shlex.quote(d)} -mail_service {'true' if enabled else 'false'}")
+    after = _mail_service_state(d)
+    _audit("mail_service_set", domain=d, before=before, after=after)
+    result = f"{out}\n{d}: Mail-Dienst vorher {before}, jetzt {after}"
+    if after != target:
+        result += f"\nWARNUNG: Zielzustand {target} nicht erreicht."
+    return result
+
+
 @mcp.tool()
 def mail_dkim_set(domain: str, enabled: bool = True, confirm: bool = False) -> str:
     """Schaltet die DKIM-Signierung ausgehender Mails einer Domain ein oder
