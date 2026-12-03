@@ -5483,8 +5483,9 @@ _WP_COMMENT_EXPECTED = {
 }
 _WP_COMMENT_FIELDS = (
     "comment_ID,comment_post_ID,comment_author,comment_author_email,"
-    "comment_author_url,comment_author_IP,comment_date,comment_approved,comment_content"
+    "comment_author_url,comment_author_IP,comment_date,comment_approved,comment_content,comment_type"
 )
+_WP_COMMENT_TYPES = ("", "comment", "review")
 _WP_COMMENT_MAX_IDS = 200
 
 
@@ -5513,8 +5514,28 @@ def _wp_comment_view(c: dict[str, Any], excerpt: int = 300) -> dict[str, Any]:
         "url": c.get("comment_author_url"),
         "ip": c.get("comment_author_IP"),
         "datum": c.get("comment_date"),
+        "typ": c.get("comment_type") or "comment",
         "inhalt": content if len(content) <= excerpt else content[:excerpt] + "…",
+        **({"bewertung": c["rating"]} if c.get("rating") is not None else {}),
     }
+
+
+def _wp_comment_add_ratings(client, ctx, wp_dir: str, rows: list[dict[str, Any]]) -> None:
+    """Sterne (Comment-Meta 'rating') der WooCommerce-Produktbewertungen in rows ergänzen.
+    Ohne Bewertung (z.B. normale Kommentare) bleibt das Feld weg."""
+    ids = [int(r["comment_ID"]) for r in rows if r.get("comment_type") == "review" and r.get("comment_ID")]
+    if not ids:
+        return
+    php = ("$o=array();foreach(array(%s) as $i){$r=get_comment_meta($i,'rating',true);"
+           "if($r!==''&&$r!==false){$o[(string)$i]=(int)$r;}}echo wp_json_encode((object)$o);"
+           % ",".join(str(i) for i in ids))
+    data = _wp_eval(client, ctx, wp_dir, php)
+    if not isinstance(data, dict):
+        raise SSHError("Unerwartete Antwort von WordPress beim Lesen der Bewertungen.")
+    for r in rows:
+        val = data.get(str(r.get("comment_ID")))
+        if isinstance(val, int) and 1 <= val <= 5:
+            r["rating"] = val
 
 
 def _wp_comment_counts(text: str) -> dict[str, int]:
@@ -5537,6 +5558,7 @@ def _wp_comment_fetch(client, ctx, wp_dir: str, ids: list[int]) -> dict[int, dic
     rows = _wp_json(out)
     if not isinstance(rows, list):
         raise SSHError("Unerwartete Antwort von 'wp comment list'.")
+    _wp_comment_add_ratings(client, ctx, wp_dir, rows)
     return {int(r["comment_ID"]): r for r in rows if r.get("comment_ID")}
 
 
@@ -5548,9 +5570,15 @@ def wp_comment_list(
     status: str = "hold",
     limit: int = 50,
     search: str = "",
+    type: str = "",
 ) -> str:
     """Listet WordPress-Kommentare einer Installation per WP-CLI - z.B. die
     auf Freigabe wartenden ("Bitte moderiere"-Mails).
+
+    type: "" (WordPress-Standard), "comment" oder "review". WooCommerce blendet
+    Produktbewertungen in der Standardliste aus - für die Bewertungen im Shop
+    type="review" angeben. Bei Bewertungen steht die Sternzahl (1-5) im Feld
+    "bewertung". Jeder Eintrag hat das Feld "typ".
 
     domain: z.B. "example.com"; wp_path: WordPress-Verzeichnis relativ zu
     /var/www/vhosts/<domain>/ (z.B. "httpdocs").
@@ -5561,6 +5589,8 @@ def wp_comment_list(
     """
     if status not in _WP_COMMENT_STATUSES:
         raise ValueError(f"status muss eines von {', '.join(_WP_COMMENT_STATUSES)} sein.")
+    if type not in _WP_COMMENT_TYPES:
+        raise ValueError("type muss leer, 'comment' oder 'review' sein.")
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 200:
         raise ValueError("limit muss zwischen 1 und 200 liegen.")
     q = search.strip()
@@ -5580,7 +5610,11 @@ def wp_comment_list(
                 f"--fields={_WP_COMMENT_FIELDS}", "--format=json"]
         if q:
             args.append(f"--search={q}")
+        if type:
+            args.append(f"--type={type}")
         rows = _wp_json(_wp_cli(client, ctx, wp_dir, args))
+        if isinstance(rows, list):
+            _wp_comment_add_ratings(client, ctx, wp_dir, rows)
         counts = _wp_comment_counts(_wp_cli(client, ctx, wp_dir, ["comment", "count"]))
     finally:
         client.close()
@@ -5590,6 +5624,7 @@ def wp_comment_list(
         "domain": d,
         "wp_path": wp_dir,
         "status": status,
+        "typ": type or "standard",
         "anzahl": len(rows),
         "zaehler": counts,
         "kommentare": [_wp_comment_view(r) for r in rows],
@@ -5612,8 +5647,9 @@ def wp_comment_moderate(
 
     comment_ids: Liste der Kommentar-IDs (1-200), z.B. aus wp_comment_list
     oder aus dem "c=<id>"-Parameter der Moderations-Mail.
-    Ohne confirm=true nur Vorschau (zeigt Autor, E-Mail, Inhalt und
-    aktuellen Status je Kommentar, nichts geändert). Mit confirm=true wird
+    Ohne confirm=true nur Vorschau (zeigt Autor, E-Mail, Inhalt, Typ, bei
+    Produktbewertungen die Sterne (Feld "bewertung") und aktuellen Status je
+    Kommentar, nichts geändert). Mit confirm=true wird
     die Aktion ausgeführt und der Status danach je Kommentar kontrolliert;
     WordPress-Hooks (z.B. Akismet-Lernen bei Spam) laufen dabei mit.
     Spam/Papierkorb sind in WordPress umkehrbar, "delete" nicht.

@@ -47,3 +47,35 @@ def test_action_and_status_validation():
 def test_delete_is_only_action_with_force():
     assert server._WP_COMMENT_ACTIONS["delete"][-1] == "--force"
     assert all("--force" not in v for k, v in server._WP_COMMENT_ACTIONS.items() if k != "delete")
+
+
+def test_view_type_and_rating():
+    c = {"comment_ID": "12", "comment_post_ID": "3", "comment_approved": "0", "comment_type": "review",
+         "comment_content": "", "rating": 5}
+    v = server._wp_comment_view(c)
+    assert v["typ"] == "review" and v["bewertung"] == 5
+    v = server._wp_comment_view({"comment_ID": "1", "comment_type": ""})
+    assert v["typ"] == "comment" and "bewertung" not in v
+
+
+def test_type_validation():
+    with pytest.raises(ValueError, match="type"):
+        server.wp_comment_list("example.com", "httpdocs", type="order_note")
+
+
+def test_add_ratings_only_reviews(monkeypatch):
+    seen = {}
+
+    def fake_eval(client, ctx, wp_dir, php, stdin_data=None):
+        seen["php"] = php
+        return {"12": 4, "13": 9}
+
+    monkeypatch.setattr(server, "_wp_eval", fake_eval)
+    rows = [{"comment_ID": "12", "comment_type": "review"}, {"comment_ID": "13", "comment_type": "review"},
+            {"comment_ID": "14", "comment_type": "comment"}]
+    server._wp_comment_add_ratings(None, {}, "/x", rows)
+    assert "array(12,13)" in seen["php"] and "14" not in seen["php"]
+    assert rows[0]["rating"] == 4 and "rating" not in rows[1] and "rating" not in rows[2]
+    seen.clear()
+    server._wp_comment_add_ratings(None, {}, "/x", [{"comment_ID": "1", "comment_type": "comment"}])
+    assert not seen

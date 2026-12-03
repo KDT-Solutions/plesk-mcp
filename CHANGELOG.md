@@ -2,6 +2,7 @@
 
 ## 0.43
 
+- `wp_comment_list` und `wp_comment_moderate`: jeder Eintrag hat das Feld `typ`, WooCommerce-Produktbewertungen zusätzlich `bewertung` (Sterne 1-5 aus dem Comment-Meta `rating`). Neuer Parameter `type` bei `wp_comment_list` (`""`, `comment`, `review`): WooCommerce blendet Bewertungen in der Standardliste aus, mit `type="review"` erscheinen sie.
 - Plugin-Code tabside-mcp 2.6.1 übernommen (vorher 2.4.1).
 - Neues Tool `wp_login_link_create(site, ttl_minutes, redirect, confirm)`: Einmal-Anmeldelink (Magic Link) für den wp-admin ohne Passwort, für den ersten Administrator der Seite. Gültig 1-30 Minuten (Vorgabe 10), einmalig, Bestätigungsseite vor dem Login, nur HMAC des Tokens gespeichert, höchstens 3 offene Links, `redirect` nur innerhalb wp-admin. Ohne aktives Plugin legt das Tool das Must-Use-Plugin `tabside-mcp-login-link.php` an (Quelltext aus `wpsite.login_link_mu_source()`, nur bei diesem Tool im Skript), das sich selbst löscht, sobald kein offener Link mehr da ist. Erzeugen und Einlösen stehen in `wp_audit_log`.
 - Neues Tool `wp_elementor_template_create` (aus WordPress-MCP).
