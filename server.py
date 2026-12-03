@@ -1767,6 +1767,83 @@ def mail_service_set(domain: str, enabled: bool, confirm: bool = False) -> str:
     return result
 
 
+# Hosting-Typ einer Domain (psa.domains.htype): none = kein Hosting,
+# vrt_hst = Webhosting, std_fwd = Weiterleitung (301), frm_fwd = Frame-Weiterleitung.
+_HTYPE_LABELS = {
+    "none": "kein Hosting",
+    "vrt_hst": "Webhosting",
+    "std_fwd": "Weiterleitung (301)",
+    "frm_fwd": "Frame-Weiterleitung",
+}
+_FWD_URL_RE = re.compile(r"^https?://[A-Za-z0-9.-]+(?::\d{1,5})?(?:/[A-Za-z0-9._~%/?#&=+:@!,;-]*)?$")
+
+
+def _hosting_type(domain: str) -> tuple[str, str]:
+    """Hosting-Typ (htype) und Weiterleitungsziel einer Domain aus der
+    Plesk-Datenbank. Wirft bei unbekannter Domain."""
+    sql = (
+        "SELECT d.htype, COALESCE(f.redirect, '') FROM domains d "
+        "LEFT JOIN forwarding f ON f.dom_id = d.id "
+        f"WHERE d.name = '{domain}'"
+    )
+    out, err, code = _ssh_exec(f"plesk db -N -B -e {shlex.quote(sql)}")
+    if code != 0:
+        raise ValueError(f"Hosting-Typ von {domain} nicht lesbar: {(err or out).strip()[:200]}")
+    line = next((l for l in out.splitlines() if l.strip()), "")
+    if not line:
+        raise ValueError(f"Domain {domain!r} nicht in Plesk gefunden")
+    htype, _, target = line.partition("\t")
+    return htype.strip(), target.strip()
+
+
+def _hosting_label(htype: str, target: str) -> str:
+    label = _HTYPE_LABELS.get(htype, htype)
+    return f"{label} -> {target}" if htype in ("std_fwd", "frm_fwd") and target else label
+
+
+@mcp.tool()
+def hosting_set_forwarding(domain: str, target_url: str, frame: bool = False, confirm: bool = False) -> str:
+    """Stellt den Hosting-Typ einer Domain auf Weiterleitung (Plesk-Boardmittel
+    "Weiterleitung"), z.B. eine Zusatz- oder Alt-Domain per 301 auf die
+    Hauptdomain. Entspricht `plesk bin domain --update <domain> -hosting true
+    -hst_type std|frm -target_url <url>`. frame=false (Standard): HTTP 301,
+    frame=true: Frame-Weiterleitung. Mail und DNS der Domain bleiben unverändert.
+
+    Nur für Domains ohne Hosting oder mit bestehender Weiterleitung (Ziel
+    ändern). Domains mit Webhosting werden abgelehnt, damit keine Webseite
+    versehentlich abgeschaltet wird.
+
+    ACHTUNG - schreibt auf einem Produktivserver: ohne confirm=true nur
+    Vorschau (aktueller Hosting-Typ und Ziel).
+    """
+    d = _wp_domain(domain)
+    url = target_url.strip()
+    if not _FWD_URL_RE.match(url):
+        raise ValueError(f"Ungültige Ziel-URL {target_url!r} (erwartet http(s)://host/pfad)")
+    htype, before_target = _hosting_type(d)
+    if htype == "vrt_hst":
+        raise ValueError(f"{d} hat Webhosting - Umstellung auf Weiterleitung wird abgelehnt (Webseite würde abgeschaltet)")
+    want = "frm_fwd" if frame else "std_fwd"
+    before = _hosting_label(htype, before_target)
+    after_label = _hosting_label(want, url)
+    if not confirm:
+        return f"Vorschau (nichts geändert) - {d}: {before} -> {after_label}\nZum Ausführen confirm=true setzen."
+    if htype == want and before_target == url:
+        return f"{d}: bereits {before}, nichts geändert."
+    hosting = "" if htype in ("std_fwd", "frm_fwd") else " -hosting true"
+    out = ssh_run(
+        f"plesk bin domain --update {shlex.quote(d)}{hosting} -hst_type {'frm' if frame else 'std'}"
+        f" -target_url {shlex.quote(url)}"
+    )
+    new_htype, new_target = _hosting_type(d)
+    after = _hosting_label(new_htype, new_target)
+    _audit("hosting_set_forwarding", domain=d, before=before, after=after)
+    result = f"{out}\n{d}: vorher {before}, jetzt {after}"
+    if new_htype != want or new_target != url:
+        result += f"\nWARNUNG: Zielzustand {after_label} nicht erreicht."
+    return result
+
+
 @mcp.tool()
 def mail_dkim_set(domain: str, enabled: bool = True, confirm: bool = False) -> str:
     """Schaltet die DKIM-Signierung ausgehender Mails einer Domain ein oder

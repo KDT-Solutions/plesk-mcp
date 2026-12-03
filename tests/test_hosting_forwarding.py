@@ -1,0 +1,67 @@
+"""hosting_set_forwarding: Vorschau, Kommando, Schutz vor Webhosting (ohne SSH)."""
+
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import server  # noqa: E402
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    state = {"htype": "none", "target": "", "runs": []}
+
+    def exec_(cmd, timeout=None):
+        if "plesk db" in cmd and "example.ch" in cmd:
+            return f"{state['htype']}\t{state['target']}\n", "", 0
+        if "plesk db" in cmd:
+            return "", "", 0
+        return "", "not found", 1
+
+    def run(cmd, timeout=None):
+        state["runs"].append(cmd)
+        state["htype"] = "frm_fwd" if "-hst_type frm" in cmd else "std_fwd"
+        state["target"] = cmd.rsplit("-target_url ", 1)[1].strip("'")
+        return "SUCCESS"
+
+    monkeypatch.setattr(server, "_ssh_exec", exec_)
+    monkeypatch.setattr(server, "ssh_run", run)
+    return state
+
+
+def test_preview_and_set(fake):
+    out = server.hosting_set_forwarding("example.ch", "https://example.com")
+    assert "kein Hosting -> Weiterleitung (301) -> https://example.com" in out
+    assert not fake["runs"]
+    out = server.hosting_set_forwarding("example.ch", "https://example.com", confirm=True)
+    assert "-hosting true -hst_type std -target_url https://example.com" in fake["runs"][-1]
+    assert "jetzt Weiterleitung (301) -> https://example.com" in out
+    assert "WARNUNG" not in out
+    assert "nichts geändert" in server.hosting_set_forwarding("example.ch", "https://example.com", confirm=True)
+
+
+def test_change_target_without_hosting_flag(fake):
+    fake["htype"], fake["target"] = "std_fwd", "https://old.example.com"
+    server.hosting_set_forwarding("example.ch", "https://example.com", confirm=True)
+    assert "-hosting true" not in fake["runs"][-1]
+
+
+def test_refuses_webhosting(fake):
+    fake["htype"] = "vrt_hst"
+    with pytest.raises(ValueError, match="Webhosting"):
+        server.hosting_set_forwarding("example.ch", "https://example.com", confirm=True)
+    assert not fake["runs"]
+
+
+@pytest.mark.parametrize("url", ["ftp://example.com", "https://example.com/'; rm", "example.com", "https://"])
+def test_invalid_url(fake, url):
+    with pytest.raises(ValueError):
+        server.hosting_set_forwarding("example.ch", url)
+
+
+def test_unknown_domain(fake):
+    with pytest.raises(ValueError):
+        server.hosting_set_forwarding("other.ch", "https://example.com")
