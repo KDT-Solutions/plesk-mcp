@@ -110,3 +110,23 @@ def test_forward_rejects_self_and_empty(fake_ssh):
         server.mail_forward_create("x@example.ch", [])
     with pytest.raises(ValueError, match="Ungültige Zieladresse"):
         server.mail_forward_create("x@example.ch", ["a@x.ch,b@y.ch"])
+
+
+def test_set_password_unknown(fake_ssh):
+    with pytest.raises(ValueError, match="existiert in Plesk nicht"):
+        server.mail_set_password("info@example.ch", "LangesPasswort12$", confirm=True)
+
+
+def test_set_password_preview_and_run(fake_ssh):
+    calls, state = fake_ssh
+    state["exists"].add("info@example.ch")
+    with pytest.raises(ValueError):
+        server.mail_set_password("info@example.ch", "kurz")
+    out = server.mail_set_password("info@example.ch", "LangesPasswort12$")
+    assert "Vorschau" in out and "LangesPasswort12$" not in out
+    assert not calls["script"]
+    out = server.mail_set_password("info@example.ch", "LangesPasswort12$", confirm=True)
+    data = calls["script"][-1]
+    assert b"mail --update 'info@example.ch' -passwd ''" in data or b"mail --update info@example.ch -passwd ''" in data
+    assert b"PSA_PASSWORD" in data
+    assert "LangesPasswort12$" not in out

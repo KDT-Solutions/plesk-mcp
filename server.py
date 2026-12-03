@@ -12267,6 +12267,39 @@ def mail_create(
 
 
 @mcp.tool()
+def mail_set_password(
+    address: str,
+    password: str,
+    confirm: bool = False,
+) -> str:
+    """Setzt das Passwort eines bestehenden Postfachs neu (`plesk bin mail
+    --update <adresse> -passwd ''`), z.B. für eine IMAP-Migration. Das
+    Passwort geht als Zeile auf stdin an `bash -s` und über PSA_PASSWORD an
+    Plesk, erscheint in keiner Kommandozeile und keiner Ausgabe. 12-128
+    Zeichen. Ohne confirm=true nur Vorschau.
+    """
+    a, d = _mail_address(address)
+    _, _, code = _ssh_exec(f"plesk bin mail --info {shlex.quote(a)}")
+    if code != 0:
+        raise ValueError(f"{a} existiert in Plesk nicht.")
+    pw = password or ""
+    if len(pw) < 12 or len(pw) > 128:
+        raise ValueError("Passwort muss 12-128 Zeichen lang sein.")
+    if "\n" in pw or "\r" in pw or "\x00" in pw:
+        raise ValueError("Passwort enthält ungültige Zeichen.")
+    summary = f"Postfach: {a}\nDomain: {d}\nNeues Passwort: vorgegeben (wird nicht ausgegeben)"
+    if not confirm:
+        return f"Vorschau (nichts geändert) - Passwort neu setzen:\n{summary}\nZum Ausführen confirm=true setzen."
+    cmd = f'PSA_PASSWORD="$PW" plesk bin mail --update {shlex.quote(a)} -passwd \'\'\n'
+    data = b"set -euo pipefail\nIFS= read -r PW\n" + pw.encode() + b"\n" + cmd.encode()
+    out, err, rc = _mail_run_script(data)
+    _audit("mail_set_password", address=a, rc=rc)
+    if rc != 0:
+        raise SSHError(f"Passwort setzen fehlgeschlagen (exit {rc}): {(err or out).strip()[-800:]}")
+    return f"{summary}\n\n{out.strip()}"
+
+
+@mcp.tool()
 def mail_forward_create(
     address: str,
     forward_to: list[str],

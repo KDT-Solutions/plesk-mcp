@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.44
+
+- Neues Tool `mail_set_password(address, password, confirm)`: Passwort eines bestehenden Postfachs neu setzen (`plesk bin mail --update <adresse> -passwd ''`), z.B. für eine IMAP-Migration. Passwort wie bei `mail_create` über stdin und `PSA_PASSWORD`, nie in Kommandozeile oder Ausgabe; 12-128 Zeichen; Vorschau ohne `confirm=true`; Audit-Log ohne Passwort.
+- Tests in `tests/test_mail_create.py`.
+
 ## 0.43
 
 - `wp_comment_list` und `wp_comment_moderate`: jeder Eintrag hat das Feld `typ`, WooCommerce-Produktbewertungen zusätzlich `bewertung` (Sterne 1-5 aus dem Comment-Meta `rating`). Neuer Parameter `type` bei `wp_comment_list` (`""`, `comment`, `review`): WooCommerce blendet Bewertungen in der Standardliste aus, mit `type="review"` erscheinen sie.
