@@ -1847,7 +1847,7 @@ def hosting_set_forwarding(
         after_label += f" (IP {addr})"
     if not confirm:
         return f"Vorschau (nichts geändert) - {d}: {before} -> {after_label}\nZum Ausführen confirm=true setzen."
-    if htype == want and before_target == url:
+    if htype == want and before_target.rstrip("/") == url.rstrip("/"):
         return f"{d}: bereits {before}, nichts geändert."
     out = ssh_run(
         f"plesk bin domain --update {shlex.quote(d)}{hosting} -hst_type {'frm' if frame else 'std'}"
@@ -1857,7 +1857,8 @@ def hosting_set_forwarding(
     after = _hosting_label(new_htype, new_target)
     _audit("hosting_set_forwarding", domain=d, before=before, after=after)
     result = f"{out}\n{d}: vorher {before}, jetzt {after}"
-    if new_htype != want or new_target != url:
+    # Plesk speichert das Ziel teils mit abschliessendem "/" (https://example.com/)
+    if new_htype != want or new_target.rstrip("/") != url.rstrip("/"):
         result += f"\nWARNUNG: Zielzustand {_hosting_label(want, url)} nicht erreicht."
     return result
 

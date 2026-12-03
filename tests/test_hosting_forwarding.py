@@ -73,3 +73,17 @@ def test_foreign_ip_refused(fake):
     with pytest.raises(ValueError, match="Shared-IP"):
         server.hosting_set_forwarding("example.ch", "https://example.com", ip="198.51.100.1", confirm=True)
     assert not fake["runs"]
+
+
+def test_trailing_slash_no_warning(fake, monkeypatch):
+    orig = server.ssh_run
+
+    def run(cmd, timeout=None):
+        out = orig(cmd, timeout)
+        fake["target"] += "/"
+        return out
+
+    monkeypatch.setattr(server, "ssh_run", run)
+    out = server.hosting_set_forwarding("example.ch", "https://example.com", confirm=True)
+    assert "WARNUNG" not in out
+    assert "nichts geändert" in server.hosting_set_forwarding("example.ch", "https://example.com", confirm=True)
