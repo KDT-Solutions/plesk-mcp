@@ -206,7 +206,7 @@ Hinweise:
 | `domain_info` | Plesk-Domain-Infos (Status, Disk, Traffic, SSL, Subscription) |
 | `dns_records` | DNS-Resource-Records der Domain-Zone (`plesk bin dns --info`) |
 | `mail_dkim_set` | DKIM-Signierung ausgehender Mails einer Domain ein/aus (`plesk bin domain_pref --update -sign_outgoing_mail`), `confirm=true` |
-| `hosting_set_forwarding` | Hosting-Typ einer Domain auf Weiterleitung (301 oder Frame) zu einer URL stellen (`plesk bin domain --update -hst_type std\|frm -target_url`); Domains mit Webhosting werden abgelehnt, `confirm=true` |
+| `hosting_set_forwarding` | Hosting-Typ einer Domain auf Weiterleitung (301 oder Frame) zu einer URL stellen (`plesk bin domain --update -hosting true -ip <ip> -hst_type std\|frm -target_url`); `ip` optional (Standard: einzige Shared-IP); Domains mit Webhosting werden abgelehnt, `confirm=true` |
 | `mail_create` | Postfach anlegen (`plesk bin mail --create -mailbox true`), Passwort vorgegeben (per stdin, nie in einer Kommandozeile) oder zufällig auf dem Server, nie ausgegeben; optional zusätzliche Weiterleitung - `confirm=true` |
 | `mail_forward_create` | Weiterleitungsadresse/Verteiler ohne Postfach (`-mailbox false -forwarding true -forwarding-addresses add:...`), 1-50 Ziele - `confirm=true` |
 | `dns_add_record` | Legt einen DNS-Resource-Record an (A/AAAA/CNAME/MX/NS/TXT/SRV) - **erfordert `confirm=true`** |

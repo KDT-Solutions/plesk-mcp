@@ -1802,12 +1802,18 @@ def _hosting_label(htype: str, target: str) -> str:
 
 
 @mcp.tool()
-def hosting_set_forwarding(domain: str, target_url: str, frame: bool = False, confirm: bool = False) -> str:
+def hosting_set_forwarding(
+    domain: str, target_url: str, frame: bool = False, ip: str = "", confirm: bool = False
+) -> str:
     """Stellt den Hosting-Typ einer Domain auf Weiterleitung (Plesk-Boardmittel
     "Weiterleitung"), z.B. eine Zusatz- oder Alt-Domain per 301 auf die
     Hauptdomain. Entspricht `plesk bin domain --update <domain> -hosting true
-    -hst_type std|frm -target_url <url>`. frame=false (Standard): HTTP 301,
-    frame=true: Frame-Weiterleitung. Mail und DNS der Domain bleiben unverändert.
+    -ip <ip> -hst_type std|frm -target_url <url>`. frame=false (Standard):
+    HTTP 301, frame=true: Frame-Weiterleitung. Mail und DNS der Domain bleiben
+    unverändert.
+
+    ip: Shared-IP für das Hosting, nur nötig, wenn die Domain noch kein Hosting
+    hat (Plesk verlangt dann -ip). Leer = die einzige Shared-IP des Servers.
 
     Nur für Domains ohne Hosting oder mit bestehender Weiterleitung (Ziel
     ändern). Domains mit Webhosting werden abgelehnt, damit keine Webseite
@@ -1826,11 +1832,23 @@ def hosting_set_forwarding(domain: str, target_url: str, frame: bool = False, co
     want = "frm_fwd" if frame else "std_fwd"
     before = _hosting_label(htype, before_target)
     after_label = _hosting_label(want, url)
+    hosting = ""
+    if htype not in ("std_fwd", "frm_fwd"):
+        shared = _shared_ips()
+        addr = ip.strip()
+        if addr:
+            if addr not in shared:
+                raise ValueError(f"IP {addr!r} ist keine Shared-IP des Servers. Vorhanden: {', '.join(shared) or '-'}")
+        elif len(shared) == 1:
+            addr = shared[0]
+        else:
+            raise ValueError(f"Mehrere oder keine Shared-IPs ({', '.join(shared) or '-'}) - ip angeben.")
+        hosting = f" -hosting true -ip {shlex.quote(addr)}"
+        after_label += f" (IP {addr})"
     if not confirm:
         return f"Vorschau (nichts geändert) - {d}: {before} -> {after_label}\nZum Ausführen confirm=true setzen."
     if htype == want and before_target == url:
         return f"{d}: bereits {before}, nichts geändert."
-    hosting = "" if htype in ("std_fwd", "frm_fwd") else " -hosting true"
     out = ssh_run(
         f"plesk bin domain --update {shlex.quote(d)}{hosting} -hst_type {'frm' if frame else 'std'}"
         f" -target_url {shlex.quote(url)}"
@@ -1840,7 +1858,7 @@ def hosting_set_forwarding(domain: str, target_url: str, frame: bool = False, co
     _audit("hosting_set_forwarding", domain=d, before=before, after=after)
     result = f"{out}\n{d}: vorher {before}, jetzt {after}"
     if new_htype != want or new_target != url:
-        result += f"\nWARNUNG: Zielzustand {after_label} nicht erreicht."
+        result += f"\nWARNUNG: Zielzustand {_hosting_label(want, url)} nicht erreicht."
     return result
 
 

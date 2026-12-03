@@ -19,6 +19,8 @@ def fake(monkeypatch):
             return f"{state['htype']}\t{state['target']}\n", "", 0
         if "plesk db" in cmd:
             return "", "", 0
+        if "ipmanage -l" in cmd:
+            return "State Type IP Clients Hosting PublicIP\n0 S eth0:192.0.2.10/24 5 5 -\n", "", 0
         return "", "not found", 1
 
     def run(cmd, timeout=None):
@@ -34,10 +36,10 @@ def fake(monkeypatch):
 
 def test_preview_and_set(fake):
     out = server.hosting_set_forwarding("example.ch", "https://example.com")
-    assert "kein Hosting -> Weiterleitung (301) -> https://example.com" in out
+    assert "kein Hosting -> Weiterleitung (301) -> https://example.com (IP 192.0.2.10)" in out
     assert not fake["runs"]
     out = server.hosting_set_forwarding("example.ch", "https://example.com", confirm=True)
-    assert "-hosting true -hst_type std -target_url https://example.com" in fake["runs"][-1]
+    assert "-hosting true -ip 192.0.2.10 -hst_type std -target_url https://example.com" in fake["runs"][-1]
     assert "jetzt Weiterleitung (301) -> https://example.com" in out
     assert "WARNUNG" not in out
     assert "nichts geändert" in server.hosting_set_forwarding("example.ch", "https://example.com", confirm=True)
@@ -65,3 +67,9 @@ def test_invalid_url(fake, url):
 def test_unknown_domain(fake):
     with pytest.raises(ValueError):
         server.hosting_set_forwarding("other.ch", "https://example.com")
+
+
+def test_foreign_ip_refused(fake):
+    with pytest.raises(ValueError, match="Shared-IP"):
+        server.hosting_set_forwarding("example.ch", "https://example.com", ip="198.51.100.1", confirm=True)
+    assert not fake["runs"]

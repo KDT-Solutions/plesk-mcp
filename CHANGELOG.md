@@ -3,6 +3,7 @@
 ## 0.46
 
 - Neues Tool `hosting_set_forwarding(domain, target_url, frame, confirm)`: Hosting-Typ einer Domain auf Weiterleitung stellen (Plesk-Boardmittel, `plesk bin domain --update <domain> -hosting true -hst_type std|frm -target_url <url>`), z.B. eine Alt-Domain per 301 auf die Hauptdomain. Nur für Domains ohne Hosting oder mit bestehender Weiterleitung (Ziel ändern); Domains mit Webhosting werden abgelehnt. Ziel-URL nur http(s). Vorschau ohne `confirm=true`, Kontrolle über `psa.domains.htype`/`forwarding`, Audit-Log.
+- `hosting_set_forwarding`: neuer Parameter `ip`. Plesk verlangt beim Einschalten des Hostings (`-hosting true`) zwingend `-ip`; ohne Angabe wird die einzige Shared-IP des Servers verwendet, eine fremde IP wird abgelehnt. Die Vorschau zeigt die IP.
 - Tests: `tests/test_hosting_forwarding.py`.
 
 ## 0.45
