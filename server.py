@@ -100,7 +100,7 @@ _SOURCE_URL = os.environ.get("SOURCE_URL", "").strip() or "https://github.com/KD
 # Commit mit einer neuen Basis ergibt also <Basis>.0.
 # Im Docker-Image setzt GitHub Actions die fertige Version als APP_VERSION,
 # lokal (Git-Checkout) wird sie direkt aus der Git-Historie berechnet.
-_VERSION_BASE = "0.43"
+_VERSION_BASE = "0.47"
 _VERSION_PATHS = ["server.py", "wpsite", "Dockerfile", "requirements.txt", ".github/workflows/docker-publish.yml"]
 
 
@@ -7253,11 +7253,15 @@ echo json_encode(array("order" => plmcp_order_view($o, $in["label_keys"], $in["l
 
 _WC_ORDER_SHIP_PHP = _WC_ORDER_VIEW_PHP + r'''
 $nr = (string) $in["tracking_number"]; $prov = (string) $in["provider"];
+$no_tr = !empty($in["no_tracking"]);
 $done = array();
 $exists = false;
 $tr = $o->get_meta("_wc_shipment_tracking_items");
 if (is_array($tr)) { foreach ($tr as $t) { if (isset($t["tracking_number"]) && (string) $t["tracking_number"] === $nr) { $exists = true; } } }
-if (!$exists) {
+if ($no_tr) {
+    $exists = true;
+    $done[] = "ohne_tracking";
+} elseif (!$exists) {
     if (function_exists("wc_st_add_tracking_number")) {
         wc_st_add_tracking_number($o->get_id(), $nr, $prov, current_time("Y-m-d"));
     } elseif (function_exists("ast_add_tracking_number")) {
@@ -7270,7 +7274,7 @@ if (!$exists) {
 } else { $done[] = "tracking_bereits_vorhanden"; }
 $o = wc_get_order($o->get_id());
 $st = (string) $in["status"];
-$note = ($st === "partial-shipped" ? "Als teilweise verschickt markiert (plesk-mcp)" : "Als verschickt markiert (plesk-mcp)") . ", Sendungsnummer " . $nr . ".";
+$note = ($st === "partial-shipped" ? "Als teilweise verschickt markiert (plesk-mcp)" : "Als verschickt markiert (plesk-mcp)") . ($no_tr ? ", ohne Sendungsnummer." : ", Sendungsnummer " . $nr . ".");
 if ($st !== "" && $o->get_status() !== $st) {
     if (!array_key_exists("wc-" . $st, wc_get_order_statuses())) { fwrite(STDERR, "Bestellstatus " . $st . " ist im Shop nicht registriert - Sendungsnummer eingetragen, Status nicht geaendert"); exit(1); }
     $o->update_status($st, $note . " ");
@@ -7281,6 +7285,9 @@ if ($st !== "" && $o->get_status() !== $st) {
 $o = wc_get_order($o->get_id());
 echo json_encode(array("done" => $done, "order" => plmcp_order_view($o, $in["label_keys"], $in["label_list_keys"])));
 '''
+
+
+_WC_NO_TRACKING_WORDS = ("ohne", "none", "-", "keine", "kein")
 
 
 def _wc_check_order_id(order_id: Any) -> int:
@@ -7358,6 +7365,7 @@ def wc_order_mark_shipped(
     set_completed: bool = True,
     confirm: bool = False,
     status: str = "",
+    no_tracking: bool = False,
 ) -> str:
     """Markiert eine WooCommerce-Bestellung als verschickt: trägt die
     Sendungsnummer über das Shipment-Tracking-Plugin ein
@@ -7373,6 +7381,11 @@ def wc_order_mark_shipped(
     übernehmen (z.B. _spap_tracking vom Post-Label, bei mehreren Etiketten das
     zuletzt erstellte); fehlt sie dort, Abbruch.
     provider: Slug des Versanddienstleisters, Standard "swiss-post".
+    no_tracking=true (oder tracking_number "ohne"/"none"/"-"): ohne
+    Sendungsnummer verschicken, z.B. als Brief ohne Tracking. Es wird keine
+    Sendungsnummer eingetragen und keine vom Label-Plugin übernommen, nur der
+    Status gesetzt (braucht einen Zielstatus, also nicht mit
+    set_completed=false ohne status).
     Ohne confirm=true nur Vorschau (Bestellung, Sendungsnummer, geplante
     Änderungen). Mit confirm=true Ausführung als Subscription-User über die
     WooCommerce-API, danach Kontrolle. Achtung: Der Statuswechsel löst wie im
@@ -7384,27 +7397,32 @@ def wc_order_mark_shipped(
     prov = _wc_check_provider(provider)
     target = _wc_check_status(status, set_completed)
     nr_in = str(tracking_number or "").strip()
+    no_tr = bool(no_tracking) or nr_in.lower() in _WC_NO_TRACKING_WORDS
+    if no_tr:
+        nr_in = ""
+        if not target:
+            raise ValueError("Ohne Sendungsnummer gibt es nur den Statuswechsel - set_completed=false ohne status ergibt nichts zu tun.")
     nr = _wc_check_tracking(nr_in) if nr_in else ""
     client, ctx, wp_dir, uid, d = _wc_open(domain, wp_path)
     try:
         cur = _wc_order_eval(client, ctx, wp_dir, _WC_ORDER_GET_PHP, {"id": oid})
         order = cur["order"]
-        quelle = "uebergeben"
-        if not nr:
+        quelle = "ohne" if no_tr else "uebergeben"
+        if not nr and not no_tr:
             label = order.get("label_tracking") or {}
             found = [v for v in label.values() if v]
             if not found:
                 raise ValueError("Keine Sendungsnummer übergeben und keine im Label-Plugin der Bestellung gefunden - nichts geändert.")
             nr = _wc_check_tracking(found[0].split(",")[0])
             quelle = "label_plugin"
-        exists = any(str(t.get("tracking_number")) == nr for t in order.get("tracking_items") or [] if isinstance(t, dict))
+        exists = no_tr or any(str(t.get("tracking_number")) == nr for t in order.get("tracking_items") or [] if isinstance(t, dict))
         geplant = []
         if not exists:
             geplant.append(f"Sendungsnummer {nr} ({prov}) eintragen")
         if target and order.get("status") != target:
             geplant.append(f"Status {order.get('status')!r} -> {target!r} (Mail an Kunden durch WooCommerce)")
         result: dict[str, Any] = {"domain": d, "wp_path": wp_dir, "bestellung": oid,
-                                  "sendungsnummer": nr, "quelle_sendungsnummer": quelle,
+                                  "sendungsnummer": nr or None, "quelle_sendungsnummer": quelle,
                                   "provider": prov, "status_ziel": target, "geplant": geplant}
         if not exists and not cur.get("tracking_function"):
             raise ValueError("Kein Shipment-Tracking-Plugin aktiv (weder wc_st_add_tracking_number noch ast_add_tracking_number) - nichts geändert.")
@@ -7417,11 +7435,12 @@ def wc_order_mark_shipped(
             result["order"] = order
             return json.dumps(result, ensure_ascii=False, indent=2)
         res = _wc_order_eval(client, ctx, wp_dir, _WC_ORDER_SHIP_PHP,
-                             {"id": oid, "tracking_number": nr, "provider": prov, "status": target})
+                             {"id": oid, "tracking_number": nr, "provider": prov, "status": target,
+                              "no_tracking": no_tr})
     finally:
         client.close()
     after = res["order"]
-    ok_tr = any(str(t.get("tracking_number")) == nr for t in after.get("tracking_items") or [] if isinstance(t, dict))
+    ok_tr = no_tr or any(str(t.get("tracking_number")) == nr for t in after.get("tracking_items") or [] if isinstance(t, dict))
     ok_st = (not target) or after.get("status") == target
     result["ausgefuehrt"] = res.get("done")
     result["ergebnis"] = "Ausgeführt und kontrolliert." if ok_tr and ok_st else "Ausgeführt, aber Kontrolle weicht ab - bitte Bestellung prüfen."

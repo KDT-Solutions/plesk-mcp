@@ -131,3 +131,19 @@ def test_php_ship_partial_status(tmp_path):
     r, log = _php(tmp_path, server._WC_ORDER_SHIP_PHP, {**base, "status": ""})
     assert r.returncode == 0 and json.loads(r.stdout)["done"] == ["tracking_hinzugefuegt"]
     assert any(x.startswith("order:add_order_note") for x in log)
+
+
+def test_ship_php_supports_no_tracking():
+    php = server._WC_ORDER_SHIP_PHP
+    assert '$no_tr = !empty($in["no_tracking"]);' in php
+    assert "ohne Sendungsnummer" in php
+
+
+def test_no_tracking_words():
+    for w in ("ohne", "none", "-"):
+        assert w in server._WC_NO_TRACKING_WORDS
+
+
+def test_no_tracking_needs_target_status():
+    with pytest.raises(ValueError):
+        server.wc_order_mark_shipped("example.com", "httpdocs", "1", no_tracking=True, set_completed=False)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.47
+
+- `wc_order_mark_shipped`: neuer Parameter `no_tracking` (alternativ `tracking_number` "ohne", "none" oder "-") für Sendungen ohne Tracking, z.B. als Brief. Es wird keine Sendungsnummer eingetragen und auch keine vom Label-Plugin übernommen, nur der Status gesetzt (mit WooCommerce-Kundenmail wie bisher). Bestellnotiz "Als verschickt markiert (plesk-mcp), ohne Sendungsnummer." Ohne Zielstatus (`set_completed=false` ohne `status`) Abbruch.
+- Tests in `tests/test_wc_order.py`.
+
 ## 0.46
 
 - Neues Tool `hosting_set_forwarding(domain, target_url, frame, confirm)`: Hosting-Typ einer Domain auf Weiterleitung stellen (Plesk-Boardmittel, `plesk bin domain --update <domain> -hosting true -hst_type std|frm -target_url <url>`), z.B. eine Alt-Domain per 301 auf die Hauptdomain. Nur für Domains ohne Hosting oder mit bestehender Weiterleitung (Ziel ändern); Domains mit Webhosting werden abgelehnt. Ziel-URL nur http(s). Vorschau ohne `confirm=true`, Kontrolle über `psa.domains.htype`/`forwarding`, Audit-Log.
