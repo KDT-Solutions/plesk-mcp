@@ -100,7 +100,7 @@ _SOURCE_URL = os.environ.get("SOURCE_URL", "").strip() or "https://github.com/KD
 # Commit mit einer neuen Basis ergibt also <Basis>.0.
 # Im Docker-Image setzt GitHub Actions die fertige Version als APP_VERSION,
 # lokal (Git-Checkout) wird sie direkt aus der Git-Historie berechnet.
-_VERSION_BASE = "0.47"
+_VERSION_BASE = "0.48"
 _VERSION_PATHS = ["server.py", "wpsite", "Dockerfile", "requirements.txt", ".github/workflows/docker-publish.yml"]
 
 
@@ -11411,7 +11411,7 @@ def run_diagnostic(command: str) -> str:
 _PSI_ENDPOINT = "https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
 _PSI_API_KEY = os.environ.get("PAGESPEED_API_KEY", "").strip()
 _PSI_TIMEOUT = int(os.environ.get("PAGESPEED_TIMEOUT", "120"))
-_PSI_CATEGORIES = {"performance", "accessibility", "best-practices", "seo"}
+_PSI_CATEGORIES = {"performance", "accessibility", "best-practices", "seo", "agentic-browsing"}
 _PSI_STRATEGIES = {"mobile", "desktop"}
 _PSI_LAB_METRICS = [
     "first-contentful-paint",
@@ -11778,6 +11778,39 @@ def _psi_summarize(data: dict[str, Any], categories: list[str], max_findings: in
             if a.get("scoreDisplayMode") == "binary" and a.get("score") == 0:
                 failed.append({"id": ref.get("id"), "title": a.get("title")})
         out[f"{c}_failed_audits"] = failed[:max_findings]
+    if "agentic-browsing" in categories and "agentic-browsing" in cats:
+        out["agentic_browsing_audits"] = _psi_agentic_audits(cats["agentic-browsing"], audits)
+    return out
+
+
+def _psi_agentic_audits(category: dict[str, Any], audits: dict[str, Any]) -> list[dict[str, Any]]:
+    """Alle Audits der Kategorie Agentic Browsing (z.B. ard.json, WebMCP) mit Ergebnis.
+
+    Anders als bei den übrigen Kategorien auch bestandene, nicht anwendbare und
+    Audits mit Warnungen (Score 0.9 = gültig mit Best-Practice-Warnungen), weil
+    dort gerade die Warnungen und "nicht anwendbar" das Interessante sind.
+    """
+    out = []
+    for ref in category.get("auditRefs", []):
+        a = audits.get(ref.get("id")) or {}
+        entry: dict[str, Any] = {
+            "id": ref.get("id"),
+            "title": a.get("title"),
+            "score": a.get("score"),
+            "mode": a.get("scoreDisplayMode"),
+        }
+        if a.get("displayValue"):
+            entry["display_value"] = a["displayValue"]
+        if a.get("explanation"):
+            entry["explanation"] = a["explanation"]
+        if a.get("errorMessage"):
+            entry["error"] = a["errorMessage"]
+        if a.get("warnings"):
+            entry["warnings"] = a["warnings"]
+        items = (a.get("details") or {}).get("items") or []
+        if items:
+            entry["items"] = items[:20]
+        out.append(entry)
     return out
 
 
@@ -11829,7 +11862,12 @@ def pagespeed_insights(
       (example.com -> https://example.com/). Nur öffentliche Hostnamen.
     - strategy: "mobile" (Standard), "desktop" oder "both" (beide parallel).
     - categories: kommagetrennt aus performance, accessibility,
-      best-practices, seo (Standard: performance). "all" = alle vier.
+      best-practices, seo, agentic-browsing (Standard: performance).
+      "all" = alle fünf. agentic-browsing = Lighthouse-Kategorie "Agentisches
+      Browsing" (u.a. ARD-Manifest /.well-known/ard.json): liefert zusätzlich
+      agentic_browsing_audits mit allen Audits samt Score (1 bestanden,
+      0.9 gültig mit Warnungen, 0 fehlerhaft, null = nicht anwendbar),
+      Warnungen und Details.
     - max_findings: max. Anzahl Verbesserungspunkte pro Kategorie (1-50).
     - locale: Sprache der Audit-Titel (Standard "de").
     - include_details: true = je Performance-Finding die betroffenen

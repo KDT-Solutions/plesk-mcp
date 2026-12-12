@@ -225,3 +225,26 @@ def test_tool_passes_details(monkeypatch):
     f = {x["id"]: x for x in data["mobile"]["performance_findings"]}
     assert len(f["render-blocking-insight"]["details"]["items"]) == 3
     assert "server_timing" in data["mobile"]["lab_metrics"]
+
+
+def test_agentic_browsing():
+    data = {"lighthouseResult": {
+        "categories": {"agentic-browsing": {"score": 0.9, "auditRefs": [{"id": "ard"}, {"id": "webmcp"}]}},
+        "audits": {
+            "ard": {"title": "ard.json", "score": 0.9, "scoreDisplayMode": "numeric",
+                    "warnings": ["representativeQueries fehlt"],
+                    "details": {"items": [{"source": "/.well-known/ard.json"}]}},
+            "webmcp": {"title": "WebMCP", "score": None, "scoreDisplayMode": "notApplicable"},
+        },
+    }}
+    out = server._psi_summarize(data, ["agentic-browsing"], 10)
+    assert out["scores"] == {"agentic-browsing": 90}
+    audits = {a["id"]: a for a in out["agentic_browsing_audits"]}
+    assert audits["ard"]["score"] == 0.9
+    assert audits["ard"]["warnings"] == ["representativeQueries fehlt"]
+    assert audits["ard"]["items"] == [{"source": "/.well-known/ard.json"}]
+    assert audits["webmcp"]["mode"] == "notApplicable"
+
+
+def test_agentic_category_accepted():
+    assert "agentic-browsing" in server._psi_parse_list("seo,agentic-browsing", server._PSI_CATEGORIES, "categories")

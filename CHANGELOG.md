@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.48
+
+- `pagespeed_insights`: neue Kategorie `agentic-browsing` (Lighthouse "Agentisches Browsing", API-Kategorie `AGENTIC_BROWSING`, u.a. Audit des ARD-Manifests `/.well-known/ard.json`). `categories="all"` umfasst jetzt alle fünf Kategorien. Neues Feld `agentic_browsing_audits` mit allen Audits der Kategorie samt Score (1, 0.9 bei Warnungen, 0, null = nicht anwendbar), Modus, Erklärung, Warnungen und Detail-Einträgen.
+- Tests in `tests/test_pagespeed.py`.
+
 ## 0.47
 
 - `wc_order_mark_shipped`: neuer Parameter `no_tracking` (alternativ `tracking_number` "ohne", "none" oder "-") für Sendungen ohne Tracking, z.B. als Brief. Es wird keine Sendungsnummer eingetragen und auch keine vom Label-Plugin übernommen, nur der Status gesetzt (mit WooCommerce-Kundenmail wie bisher). Bestellnotiz "Als verschickt markiert (plesk-mcp), ohne Sendungsnummer." Ohne Zielstatus (`set_completed=false` ohne `status`) Abbruch.
