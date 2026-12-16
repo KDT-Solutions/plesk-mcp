@@ -41,3 +41,26 @@ def test_preview_and_disable(fake):
 def test_unknown_domain(fake):
     with pytest.raises(ValueError):
         server.mail_service_set("other.ch", False)
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("On", "on"), ("Enabled", "on"), ("Off", "off"),
+    ("Disabled", "off"), ("Not configured", "off"),
+])
+def test_state_values(fake, raw, expected):
+    fake["mail"] = raw
+    assert server._mail_service_state("example.ch") == expected
+
+
+def test_disable_with_enabled_and_not_configured(fake, monkeypatch):
+    """Plesk 18.0.8x: "Enabled" vorher, "Not configured" nachher."""
+    fake["mail"] = "Enabled"
+
+    def run(cmd, timeout=None):
+        fake["runs"].append(cmd)
+        fake["mail"] = "Not configured"
+        return "SUCCESS"
+
+    monkeypatch.setattr(server, "ssh_run", run)
+    out = server.mail_service_set("example.ch", False, confirm=True)
+    assert "vorher on, jetzt off" in out and "WARNUNG" not in out

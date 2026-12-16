@@ -1729,7 +1729,13 @@ def _dkim_dns_records(domain: str) -> str:
     return "\n".join(lines) or "(kein _domainkey-Record in der Plesk-Zone)"
 
 
-_MAIL_SERVICE_RE = re.compile(r"^\s*Mail service:\s*(On|Off)\b", re.IGNORECASE | re.MULTILINE)
+_MAIL_SERVICE_RE = re.compile(r"^\s*Mail service:\s*(.+?)\s*$", re.IGNORECASE | re.MULTILINE)
+# Plesk zeigt je nach Version und Zustand "On"/"Off", "Enabled"/"Disabled"
+# oder bei ausgeschaltetem Dienst "Not configured".
+_MAIL_SERVICE_VALUES = {
+    "on": "on", "enabled": "on",
+    "off": "off", "disabled": "off", "not configured": "off",
+}
 
 
 def _mail_service_state(domain: str) -> str:
@@ -1739,7 +1745,10 @@ def _mail_service_state(domain: str) -> str:
         msg = (err.strip() or out.strip()).splitlines()
         raise ValueError(f"Domain {domain!r} nicht gefunden: {msg[0] if msg else f'exit {code}'}")
     m = _MAIL_SERVICE_RE.search(out)
-    return m.group(1).lower() if m else "unbekannt"
+    if not m:
+        return "unbekannt"
+    raw = m.group(1).strip()
+    return _MAIL_SERVICE_VALUES.get(raw.lower(), f"unbekannt ({raw})")
 
 
 @mcp.tool()

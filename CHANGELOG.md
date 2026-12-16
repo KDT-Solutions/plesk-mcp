@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `mail_service_set`: Status-Erkennung kennt jetzt auch "Enabled"/"Disabled" und "Not configured" (so zeigt Plesk 18.0.8x den Mail-Dienst an). Vorher meldete das Tool "unbekannt" und eine falsche Warnung "Zielzustand nicht erreicht", obwohl die Umstellung geklappt hatte.
+
 ## 0.48
 
 - `pagespeed_insights`: neue Kategorie `agentic-browsing` (Lighthouse "Agentisches Browsing", API-Kategorie `AGENTIC_BROWSING`, u.a. Audit des ARD-Manifests `/.well-known/ard.json`). `categories="all"` umfasst jetzt alle fünf Kategorien. Neues Feld `agentic_browsing_audits` mit allen Audits der Kategorie samt Score (1, 0.9 bei Warnungen, 0, null = nicht anwendbar), Modus, Erklärung, Warnungen und Detail-Einträgen.
