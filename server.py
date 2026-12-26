@@ -11982,6 +11982,53 @@ class _AuthFailureLimiter:
             return len(self._failures)
 
 
+# ---------------------------------------------------------------------------
+# GET /ha: offene Shop-Bestellungen für ein Dashboard (z.B. Home Assistant)
+# ---------------------------------------------------------------------------
+
+_HA_ALLOWED_IPS = {x.strip() for x in os.environ.get("HA_ALLOWED_IPS", "").split(",") if x.strip()}
+_HA_SHOP_DB = os.environ.get("HA_SHOP_DB", "").strip()
+_HA_SHOP_PREFIX = os.environ.get("HA_SHOP_DB_PREFIX", "wp_").strip()
+_HA_CACHE_SECONDS = 600.0
+_HA_PROXY_HEADERS = (b"x-forwarded-for", b"x-real-ip", b"forwarded")
+_HA_STATUS = {"wc-processing": "in Bearbeitung", "wc-partial-shipped": "teilweise versendet"}
+_ha_cache: dict[str, Any] = {"at": None, "data": None}
+
+
+def _ha_open_orders() -> dict[str, Any]:
+    """Bezahlte, noch nicht (vollständig) verschickte Bestellungen: Nummer, Datum, Status, Betrag.
+    Keine Kundendaten. Die Abfrage ist fest, von aussen kommen keine Parameter hinein."""
+    now = time.monotonic()
+    if _ha_cache["at"] is not None and now - _ha_cache["at"] < _HA_CACHE_SECONDS:
+        return _ha_cache["data"]
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,40}", _HA_SHOP_PREFIX):
+        raise ValueError("HA_SHOP_DB_PREFIX ungültig")
+    states = ", ".join(_sql_quote(s) for s in _HA_STATUS)
+    out = _mysql_exec(
+        f"SELECT id, status, DATE(date_created_gmt), total_amount FROM `{_HA_SHOP_PREFIX}wc_orders` "
+        f"WHERE type = 'shop_order' AND status IN ({states}) ORDER BY id LIMIT 100",
+        database=_validate_db_name(_HA_SHOP_DB), timeout=30, skip_column_names=True)
+    rows = []
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 4 or not parts[0].isdigit():
+            raise RuntimeError("Unerwartete Antwort der Datenbank")
+        rows.append({"nr": int(parts[0]), "status": _HA_STATUS[parts[1]], "datum": parts[2],
+                     "betrag": round(float(parts[3]), 2)})
+    data = {"anzahl": len(rows), "bestellungen": rows}
+    _ha_cache.update(at=now, data=data)
+    return data
+
+
+def _ha_allowed(scope) -> bool:
+    """Nur GET /ha, nur direkt (nie über einen Reverse-Proxy) und nur von HA_ALLOWED_IPS."""
+    if scope["type"] != "http" or scope.get("path") != "/ha" or scope.get("method") != "GET" or not _HA_SHOP_DB:
+        return False
+    if any(k.lower() in _HA_PROXY_HEADERS for k, _ in scope.get("headers", [])):
+        return False
+    return (scope.get("client") or ("",))[0] in _HA_ALLOWED_IPS
+
+
 def _build_http_app():
     from mcp.server.transport_security import TransportSecuritySettings
     from starlette.middleware.cors import CORSMiddleware
@@ -12053,6 +12100,17 @@ def _build_http_app():
         # (sonst würde ein Ausfall des Plesk-Servers den Container unhealthy machen).
         if scope["type"] == "http" and scope["path"] == "/healthz" and scope["method"] in ("GET", "HEAD"):
             await JSONResponse({"status": "ok"})(scope, receive, send)
+            return
+        # /ha: ohne Token, nur für freigegebene Adressen; alle anderen laufen normal in die Bearer-Prüfung
+        if _ha_allowed(scope):
+            import anyio
+
+            try:
+                response = JSONResponse(await anyio.to_thread.run_sync(_ha_open_orders))
+            except Exception as exc:  # noqa: BLE001 - keine Details nach aussen
+                _auth_log.warning("GET /ha fehlgeschlagen: %s", type(exc).__name__)
+                response = JSONResponse({"error": "unavailable"}, status_code=502)
+            await response(scope, receive, send)
             return
         # /upload/{id}: eigenes Einmal-Token statt MCP_API_KEY (siehe upload_begin),
         # ohne gültiges Token immer 401 - gleich stark wie der MCP-Endpunkt.

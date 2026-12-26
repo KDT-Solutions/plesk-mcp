@@ -133,6 +133,15 @@ Der Container bindet standardmässig auf `0.0.0.0:8422` auf dem Docker-Host (all
 
 **Bekannte Einschränkung von `db_query`/`db_search`:** Die SQL-Wort-Blacklist prüft auf ganze Wörter, blockt also z.B. eine Query mit einer Spalte, die exakt `start` heisst (nicht aber `start_date` o.ä.) - analog zur Einschränkung von `run_diagnostic`. `db_search` ist ein einfacher `LIKE '%term%'`-Scan ohne Index-Nutzung und daher bei sehr grossen Tabellen langsam; `max_tables`/`limit_per_table` begrenzen den Aufwand pro Aufruf.
 
+## Dashboard (`GET /ha`)
+
+Liefert die Anzahl und Liste der bezahlten, noch nicht (vollständig) verschickten WooCommerce-Bestellungen (Status `processing` und `partial-shipped`): Nummer, Datum, Status, Betrag, keine Kundendaten. Gedacht für Home Assistant.
+
+- `HA_ALLOWED_IPS`: Adressen, die ohne Token fragen dürfen (kommagetrennt). Leer = Endpunkt aus.
+- `HA_SHOP_DB`, `HA_SHOP_DB_PREFIX`: Datenbank und Tabellenpräfix des Shops (HPOS-Tabelle `<präfix>wc_orders`).
+- Anfragen über einen Reverse-Proxy oder von anderen Adressen laufen in die normale Token-Prüfung (401).
+- Fest eingebaute Lese-Abfrage ohne Parameter, Ergebnis 10 Minuten zwischengespeichert.
+
 ## Nur-Lese-Modus
 
 Mit `MCP_READ_ONLY=true` bietet der Server nur lesende Tools an - für reine Diagnose oder für einen zweiten, ungefährlichen Zugang neben dem vollen.
