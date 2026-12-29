@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Leistungserfassung (optional, `WORKLOG_URL`): jeder Tool-Aufruf wird mit Zeitpunkt, Tool und Ziel an locationTime gemeldet (gelesen oder ausgeführt), ohne Befehle, Passwörter oder Inhalte. Ein Ausfall blockiert kein Tool.
 - Neu: `GET /ha` liefert offene Shop-Bestellungen für ein Dashboard (`HA_ALLOWED_IPS`, `HA_SHOP_DB`, `HA_SHOP_DB_PREFIX`, siehe README). Ohne diese Variablen aus. Tests in `tests/test_ha.py`.
 - `mail_service_set`: Status-Erkennung kennt jetzt auch "Enabled"/"Disabled" und "Not configured" (so zeigt Plesk 18.0.8x den Mail-Dienst an). Vorher meldete das Tool "unbekannt" und eine falsche Warnung "Zielzustand nicht erreicht", obwohl die Umstellung geklappt hatte.
 

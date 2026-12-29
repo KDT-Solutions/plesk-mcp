@@ -609,6 +609,17 @@ pytest
 
 Die Tests laufen nicht in GitHub Actions und landen nicht im Docker-Image (dort werden nur `server.py`, `wpsite/` und `LICENSE` kopiert).
 
+## Protokoll für die Leistungserfassung (optional)
+
+Mit `WORKLOG_URL` meldet der Server jeden Tool-Aufruf an eine Leistungserfassung (locationTime, `POST /work`) im internen Netz:
+Zeitpunkt, Tool, Ziel und ob gelesen oder ausgeführt wurde. Befehle, Passwörter, Inhalte und Ergebnisse werden nicht übertragen
+(siehe `worklog.py`). Ein Ausfall der Gegenstelle blockiert kein Tool, Meldungen werden nachgeliefert.
+
+| Variable | Beschreibung |
+|---|---|
+| `WORKLOG_URL` | Basis-URL, z.B. `http://192.0.2.10:8080`. Leer = aus |
+| `WORKLOG_TOKEN_DIR` | Ordner auf dem Host mit der Datei `work.token` (nur für den Benutzer des Containers lesbar), Standard `./worklog` |
+
 ## Lizenz
 
 Copyright (C) 2026 KDT-Solutions GmbH

@@ -83,6 +83,8 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 
+import worklog
+
 
 _HTTP_HOST = os.environ.get("MCP_HOST", "0.0.0.0")
 _HTTP_PORT = int(os.environ.get("MCP_PORT", "8000"))
@@ -101,7 +103,7 @@ _SOURCE_URL = os.environ.get("SOURCE_URL", "").strip() or "https://github.com/KD
 # Im Docker-Image setzt GitHub Actions die fertige Version als APP_VERSION,
 # lokal (Git-Checkout) wird sie direkt aus der Git-Historie berechnet.
 _VERSION_BASE = "0.48"
-_VERSION_PATHS = ["server.py", "wpsite", "Dockerfile", "requirements.txt", ".github/workflows/docker-publish.yml"]
+_VERSION_PATHS = ["server.py", "worklog.py", "wpsite", "Dockerfile", "requirements.txt", ".github/workflows/docker-publish.yml"]
 
 
 def _read_version() -> str:
@@ -130,6 +132,7 @@ def _read_version() -> str:
 __version__ = _read_version()
 
 mcp = MCPServer("plesk-mcp", version=__version__)
+worklog.install(mcp, "plesk-mcp", "hosting")
 
 
 class _UserError(ToolError, ValueError):

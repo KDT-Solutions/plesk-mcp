@@ -5,7 +5,7 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY server.py LICENSE ./
+COPY server.py worklog.py LICENSE ./
 COPY wpsite ./wpsite
 
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only" \

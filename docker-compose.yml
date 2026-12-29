@@ -12,6 +12,9 @@ services:
     container_name: plesk-mcp-cloud
     restart: unless-stopped
     environment:
+      # Leistungserfassung (optional): Protokoll aller Tool-Aufrufe, siehe README
+      - WORKLOG_URL=${WORKLOG_URL:-}
+      - WORKLOG_TOKEN_FILE=/run/worklog/work.token
       - PLESK_SSH_HOST=${PLESK_SSH_HOST}
       - PLESK_SSH_PORT=${PLESK_SSH_PORT:-22}
       - PLESK_SSH_USER=${PLESK_SSH_USER:-root}
@@ -71,6 +74,8 @@ services:
       - AUTH_FAILURE_WINDOW=${AUTH_FAILURE_WINDOW:-600}
       - MCP_HOST=0.0.0.0
       - MCP_PORT=8000
+    volumes:
+      - ${WORKLOG_TOKEN_DIR:-./worklog}:/run/worklog:ro
     ports:
       # Auf allen Interfaces gebunden (Standard wie bei allen MCP-Stacks), damit
       # NPM den Dienst ueber <Host-IP>:8422 erreicht. Die Zugriffskontrolle ist das
