@@ -611,6 +611,9 @@ Die Tests laufen nicht in GitHub Actions und landen nicht im Docker-Image (dort 
 
 ## Protokoll für die Leistungserfassung (optional)
 
+Mit gesetzter `WORKLOG_URL` haben ausführende Tools zwei freiwillige Felder: `work_ticket` (Ticketnummer) und `work_purpose` (kurzer Zweck).
+Damit erkennt die Leistungserfassung, ob die Arbeit zu einem Ticket gehört oder eine eigene Leistung ist. Das Tool selbst sieht sie nicht.
+
 Mit `WORKLOG_URL` meldet der Server jeden Tool-Aufruf an eine Leistungserfassung (locationTime, `POST /work`) im internen Netz:
 Zeitpunkt, Tool, Ziel und ob gelesen oder ausgeführt wurde. Befehle, Passwörter, Inhalte und Ergebnisse werden nicht übertragen
 (siehe `worklog.py`). Ein Ausfall der Gegenstelle blockiert kein Tool, Meldungen werden nachgeliefert.

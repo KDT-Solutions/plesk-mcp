@@ -1,9 +1,10 @@
 """Protokoll aller Tool-Aufrufe an eine Leistungserfassung (locationTime, POST /work).
 
-Diese Datei ist in allen MCP-Servern identisch. Jeder Aufruf wird mit Zeitpunkt, Tool, Ziel
+Die Datei wird in mehreren MCP-Servern gleich verwendet. Jeder Aufruf wird mit Zeitpunkt, Tool, Ziel
 (Domain, Gerät, Tenant, Ordner) und Ergebnis gemeldet: gelesen, Vorschau oder ausgeführt.
-Übertragen werden nur die Felder aus TARGET_KEYS und DETAIL_KEYS, nie Befehle, Passwörter,
-Inhalte oder Ergebnisse. Ein Ausfall der Gegenstelle blockiert kein Tool: Meldungen bleiben in
+Übertragen werden nur die Felder aus TARGET_KEYS, DETAIL_KEYS und EXTRA, nie Befehle, Passwörter,
+Inhalte oder Ergebnisse. Ausführende Tools erhalten dafür zwei freiwillige Felder (EXTRA): Ticketnummer
+und Zweck. Sie werden vor der Ausführung entfernt, das Tool selbst sieht sie nicht. Ein Ausfall der Gegenstelle blockiert kein Tool: Meldungen bleiben in
 der Warteschlange und werden erneut versucht.
 
 Umgebung: WORKLOG_URL (leer = aus), WORKLOG_TOKEN_FILE.
@@ -29,7 +30,11 @@ logger = logging.getLogger("worklog")
 
 TARGET_KEYS = ("agent", "hostname", "domain", "site", "console", "tenant", "customer", "path")
 DETAIL_KEYS = ("message", "title", "plugin", "slug", "theme", "post_id", "action", "kind", "type", "subdomain", "username", "path", "ticket_id")
-READ_WORDS = ("get_", "list_", "find_", "read_", "search_", "check_", "history", "version", "status", "ping_", "screenshot", "_trace")
+EXTRA = {
+    "work_ticket": {"type": "string", "description": "Ticketnummer (nicht die interne ID), zu der diese Arbeit gehört. Bei Arbeit an einem Ticket immer angeben."},
+    "work_purpose": {"type": "string", "description": "Für das Leistungsprotokoll: in wenigen Worten, was für den Kunden gemacht wird, z.B. 'Druckertreiber neu installiert'. Bei Kundenarbeit immer angeben, keine Passwörter."},
+}
+READ_WORDS = ("get_", "list_", "find_", "read_", "search_", "check_", "history", "version", "status", "ping_", "screenshot", "_trace", "validate_")
 MAX_QUEUE = 5000
 BATCH = 100
 
@@ -39,6 +44,7 @@ _lock = threading.Lock()
 _source = "mcp"
 _area = "support"
 _writes: frozenset[str] | None = None
+TARGET_IDS: dict[str, str] = {}  # Feld -> Vorsatz, für Ziele, die nur eine Nummer sind (z.B. "sim:123")
 
 
 def enabled() -> bool:
@@ -81,6 +87,9 @@ def _targets(arguments: dict, result: Any) -> list[str]:
             value = value.split("/")[0] if _area == "doku" and isinstance(value, str) else None
         if isinstance(value, (str, int)) and not isinstance(value, bool) and str(value).strip():
             out.append(value)
+    for key, prefix in TARGET_IDS.items():
+        if isinstance(arguments.get(key), (int, str)) and str(arguments[key]).strip():
+            out.append(f"{prefix}:{arguments[key]}")
     seen: list[str] = []
     for value in (_text(v, 200) for v in out):
         if value and value not in seen:
@@ -91,6 +100,43 @@ def _targets(arguments: dict, result: Any) -> list[str]:
 def _detail(arguments: dict, result: Any = None) -> str:
     parts = [_text(_field(result, "action", "kind", "operation") or "", 80)] + [_text(arguments[k], 120) for k in DETAIL_KEYS if isinstance(arguments.get(k), (str, int)) and not isinstance(arguments.get(k), bool)]
     return " · ".join(p for p in parts if p)[:300]
+
+
+def writes_possible(name: str, read_only: bool | None, confirm_param: bool) -> bool:
+    """Kann das Tool etwas ausführen? Nur diese Tools erhalten die Felder aus EXTRA."""
+    if read_only:
+        return False
+    if _writes is not None:
+        return name in _writes
+    return confirm_param or not (name.startswith("prepare_") or any(p in name for p in READ_WORDS))
+
+
+def extend_schema(schema: Any) -> None:
+    """EXTRA in ein Eingabeschema aufnehmen (an Ort und Stelle, mehrfach aufrufbar)."""
+    if enabled() and isinstance(schema, dict):
+        props = schema.setdefault("properties", {})
+        for key, spec in EXTRA.items():
+            props.setdefault(key, dict(spec))
+
+
+def with_extra(list_tools: Any) -> Any:
+    """Für Lowlevel-Server: list_tools-Funktion, deren ausführende Tools die Felder aus EXTRA erhalten."""
+    @functools.wraps(list_tools)
+    async def wrapper() -> Any:
+        tools = await list_tools()
+        for tool in tools:
+            props = (tool.inputSchema or {}).get("properties", {})
+            if writes_possible(tool.name, None, bool({"confirm", "confirmed"} & set(props))):
+                extend_schema(tool.inputSchema)
+        return tools
+
+    return wrapper
+
+
+def split(arguments: dict | None) -> tuple[dict, dict]:
+    """Argumente des Tools und die Felder aus EXTRA trennen."""
+    arguments = arguments or {}
+    return {k: v for k, v in arguments.items() if k not in EXTRA}, {k: arguments[k] for k in EXTRA if arguments.get(k) not in (None, "")}
 
 
 def kind_of(name: str, arguments: dict, read_only: bool | None, confirm_param: bool, result: Any = None) -> str:
@@ -109,7 +155,7 @@ def kind_of(name: str, arguments: dict, read_only: bool | None, confirm_param: b
     return "write"
 
 
-def record(name: str, arguments: dict | None, *, kind: str, ok: bool = True, result: Any = None, log_only: bool = False) -> None:
+def record(name: str, arguments: dict | None, *, kind: str, ok: bool = True, result: Any = None, log_only: bool = False, extra: dict | None = None) -> None:
     """Einen Aufruf melden. Wirft nie."""
     if not enabled():
         return
@@ -124,6 +170,12 @@ def record(name: str, arguments: dict | None, *, kind: str, ok: bool = True, res
             "targets": _targets(arguments, result),
             "detail": _detail(arguments, result) if kind == "write" else "",
         }
+        ticket = re.sub(r"\D", "", str((extra or {}).get("work_ticket", "")))[:20]
+        purpose = _text((extra or {}).get("work_purpose", ""), 200)
+        if ticket:
+            item["ticket"] = ticket
+        if purpose and kind == "write":
+            item["purpose"] = purpose
         if log_only:
             item["log_only"] = True
         _queue.put_nowait(item)
@@ -185,27 +237,39 @@ def install(mcp: Any, source: str, area: str = "support", writes: Any = None) ->
     """In FastMCP bzw. MCPServer einhängen: erfasst jeden Aufruf jedes Tools an einer Stelle."""
     configure(source, area, writes)
     manager = mcp._tool_manager
-    original = manager.call_tool
+    original, original_list = manager.call_tool, manager.list_tools
 
-    @functools.wraps(original)
-    async def call_tool(name: str, arguments: dict, *args: Any, **kwargs: Any) -> Any:
-        tool = manager.get_tool(name)
+    def traits(tool: Any) -> tuple[bool | None, bool]:
         ann = getattr(tool, "annotations", None)
         read_only = getattr(ann, "readOnlyHint", None)
         if read_only is None:
             read_only = getattr(ann, "read_only_hint", None)
         schema = getattr(tool, "parameters", None) or {}
-        has_confirm = bool({"confirm", "confirmed"} & set(schema.get("properties", {})))
+        return read_only, bool({"confirm", "confirmed"} & set(schema.get("properties", {})))
+
+    @functools.wraps(original_list)
+    def list_tools(*args: Any, **kwargs: Any) -> Any:
+        tools = original_list(*args, **kwargs)
+        for tool in tools:
+            if writes_possible(tool.name, *traits(tool)):
+                extend_schema(getattr(tool, "parameters", None))
+        return tools
+
+    @functools.wraps(original)
+    async def call_tool(name: str, arguments: dict, *args: Any, **kwargs: Any) -> Any:
+        read_only, has_confirm = traits(manager.get_tool(name))
+        arguments, extra = split(arguments)
         raw: Any = None
         try:
             raw = await original(name, arguments, *args, **kwargs)
         except Exception:
-            record(name, arguments, kind=kind_of(name, arguments or {}, read_only, has_confirm), ok=False)
+            record(name, arguments, kind=kind_of(name, arguments, read_only, has_confirm), ok=False, extra=extra)
             raise
         data = plain(raw)
-        record(name, arguments, kind=kind_of(name, arguments or {}, read_only, has_confirm, data), result=data)
+        record(name, arguments, kind=kind_of(name, arguments, read_only, has_confirm, data), result=data, extra=extra)
         return raw
 
+    manager.list_tools = list_tools
     manager.call_tool = call_tool
 
 

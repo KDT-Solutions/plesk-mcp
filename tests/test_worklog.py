@@ -68,3 +68,43 @@ def test_kinds(monkeypatch):
     assert k("replace_text", {}, False, False) == "write"
     monkeypatch.setattr(worklog, "_writes", frozenset({"send"}))
     assert k("storage", {}, None, False) == "read" and k("send", {}, None, False) == "write"
+
+
+def test_ticket_and_purpose(sink):
+    import asyncio
+
+    got, _ = sink
+
+    class Tool:
+        def __init__(self, name, props):
+            self.name, self.annotations, self.parameters = name, None, {"properties": props}
+
+    class Manager:
+        tools = [Tool("run_command", {"confirm": {}}), Tool("list_things", {})]
+        seen = None
+
+        def list_tools(self):
+            return self.tools
+
+        def get_tool(self, name):
+            return next((t for t in self.tools if t.name == name), None)
+
+        async def call_tool(self, name, arguments):
+            self.seen = arguments
+            return {"hostname": "PC-1"}
+
+    class Mcp:
+        _tool_manager = Manager()
+
+    before = worklog._source, worklog._area, worklog._writes
+    try:
+        worklog.install(Mcp, "test-mcp")
+        tools = {t.name: t.parameters["properties"] for t in Mcp._tool_manager.list_tools()}
+        assert set(worklog.EXTRA) <= set(tools["run_command"]) and not set(worklog.EXTRA) & set(tools["list_things"])
+        asyncio.run(Mcp._tool_manager.call_tool("run_command", {"agent": "x", "confirm": True, "work_ticket": "Ticket#4711", "work_purpose": "Drucker  eingerichtet"}))
+        worklog._queue.join()
+    finally:
+        worklog._source, worklog._area, worklog._writes = before
+    assert Mcp._tool_manager.seen == {"agent": "x", "confirm": True}  # das Tool sieht die Felder nicht
+    item = got[-1][1]["items"][0]
+    assert item["ticket"] == "4711" and item["purpose"] == "Drucker eingerichtet"
