@@ -18,6 +18,7 @@ def shop(monkeypatch):
     calls = []
     monkeypatch.setattr(server, "_MCP_API_KEY", "test-mcp-api-key-0123456789abcdef")
     monkeypatch.setattr(server, "_HA_ALLOWED_IPS", {"192.0.2.10"})
+    monkeypatch.setattr(server, "_HA_TOKEN", "")
     monkeypatch.setattr(server, "_HA_SHOP_DB", "shop_db")
     monkeypatch.setattr(server, "_HA_SHOP_PREFIX", "wp_")
     monkeypatch.setattr(server, "_ha_cache", {"at": None, "data": None})
@@ -60,6 +61,19 @@ def test_locked_for_others(shop, monkeypatch):
     with client() as c:
         assert c.get("/ha").status_code == 401
     assert shop == []
+
+
+def test_token_in_addition_to_the_address(shop, monkeypatch):
+    monkeypatch.setattr(server, "_HA_TOKEN", "test-token")
+    good = {"Authorization": "Bearer test-token"}
+    with client("192.0.2.11") as c:
+        assert c.get("/ha", headers=good).status_code == 401
+    with client() as c:
+        assert c.get("/ha").status_code == 401
+        assert c.get("/ha", headers={"Authorization": "Bearer falsch"}).status_code == 401
+        assert shop == []
+        assert c.get("/ha", headers=good).status_code == 200
+        assert c.get("/mcp", headers=good).status_code == 401
 
 
 def test_error_without_details(shop, monkeypatch):

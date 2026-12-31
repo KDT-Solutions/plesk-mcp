@@ -11990,6 +11990,7 @@ class _AuthFailureLimiter:
 # ---------------------------------------------------------------------------
 
 _HA_ALLOWED_IPS = {x.strip() for x in os.environ.get("HA_ALLOWED_IPS", "").split(",") if x.strip()}
+_HA_TOKEN = os.environ.get("HA_TOKEN", "").strip()
 _HA_SHOP_DB = os.environ.get("HA_SHOP_DB", "").strip()
 _HA_SHOP_PREFIX = os.environ.get("HA_SHOP_DB_PREFIX", "wp_").strip()
 _HA_CACHE_SECONDS = 600.0
@@ -12024,12 +12025,15 @@ def _ha_open_orders() -> dict[str, Any]:
 
 
 def _ha_allowed(scope) -> bool:
-    """Nur GET /ha, nur direkt (nie über einen Reverse-Proxy) und nur von HA_ALLOWED_IPS."""
+    """Nur GET /ha, nur direkt (nie über einen Reverse-Proxy), nur von HA_ALLOWED_IPS und mit HA_TOKEN, falls gesetzt."""
     if scope["type"] != "http" or scope.get("path") != "/ha" or scope.get("method") != "GET" or not _HA_SHOP_DB:
         return False
     if any(k.lower() in _HA_PROXY_HEADERS for k, _ in scope.get("headers", [])):
         return False
-    return (scope.get("client") or ("",))[0] in _HA_ALLOWED_IPS
+    if (scope.get("client") or ("",))[0] not in _HA_ALLOWED_IPS:
+        return False
+    sent = next((v for k, v in scope.get("headers", []) if k.lower() == b"authorization"), b"")
+    return not _HA_TOKEN or hmac.compare_digest(sent, f"Bearer {_HA_TOKEN}".encode())
 
 
 def _build_http_app():
@@ -12104,7 +12108,7 @@ def _build_http_app():
         if scope["type"] == "http" and scope["path"] == "/healthz" and scope["method"] in ("GET", "HEAD"):
             await JSONResponse({"status": "ok"})(scope, receive, send)
             return
-        # /ha: ohne Token, nur für freigegebene Adressen; alle anderen laufen normal in die Bearer-Prüfung
+        # /ha: eigenes Token (HA_TOKEN), nur für freigegebene Adressen; alle anderen laufen normal in die Bearer-Prüfung
         if _ha_allowed(scope):
             import anyio
 

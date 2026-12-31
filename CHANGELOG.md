@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `GET /ha`: mit `HA_TOKEN` zusätzlich zur Adresse ein eigenes Bearer-Token.
 - Leistungserfassung: ausführende Tools nehmen `work_ticket` und `work_purpose` entgegen, damit Arbeit dem richtigen Ticket zugeordnet wird.
 - Leistungserfassung (optional, `WORKLOG_URL`): jeder Tool-Aufruf wird mit Zeitpunkt, Tool und Ziel an locationTime gemeldet (gelesen oder ausgeführt), ohne Befehle, Passwörter oder Inhalte. Ein Ausfall blockiert kein Tool.
 - Neu: `GET /ha` liefert offene Shop-Bestellungen für ein Dashboard (`HA_ALLOWED_IPS`, `HA_SHOP_DB`, `HA_SHOP_DB_PREFIX`, siehe README). Ohne diese Variablen aus. Tests in `tests/test_ha.py`.

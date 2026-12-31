@@ -68,6 +68,7 @@ services:
       - MCP_READ_ONLY=${MCP_READ_ONLY:-}
       # GET /ha: offene Shop-Bestellungen fuer ein Dashboard, leer = aus (README "Dashboard")
       - HA_ALLOWED_IPS=${HA_ALLOWED_IPS:-}
+      - HA_TOKEN=${HA_TOKEN:-}
       - HA_SHOP_DB=${HA_SHOP_DB:-}
       - HA_SHOP_DB_PREFIX=${HA_SHOP_DB_PREFIX:-wp_}
       - AUTH_MAX_FAILURES=${AUTH_MAX_FAILURES:-10}

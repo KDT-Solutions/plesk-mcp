@@ -137,7 +137,8 @@ Der Container bindet standardmässig auf `0.0.0.0:8422` auf dem Docker-Host (all
 
 Liefert die Anzahl und Liste der bezahlten, noch nicht (vollständig) verschickten WooCommerce-Bestellungen (Status `processing` und `partial-shipped`): Nummer, Datum, Status, Betrag, keine Kundendaten. Gedacht für Home Assistant.
 
-- `HA_ALLOWED_IPS`: Adressen, die ohne Token fragen dürfen (kommagetrennt). Leer = Endpunkt aus.
+- `HA_ALLOWED_IPS`: Adressen, die fragen dürfen (kommagetrennt). Leer = Endpunkt aus.
+- `HA_TOKEN`: zusätzlich verlangtes Bearer-Token, gilt nur für `/ha` (empfohlen).
 - `HA_SHOP_DB`, `HA_SHOP_DB_PREFIX`: Datenbank und Tabellenpräfix des Shops (HPOS-Tabelle `<präfix>wc_orders`).
 - Anfragen über einen Reverse-Proxy oder von anderen Adressen laufen in die normale Token-Prüfung (401).
 - Fest eingebaute Lese-Abfrage ohne Parameter, Ergebnis 10 Minuten zwischengespeichert.
